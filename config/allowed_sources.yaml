@@ -75,6 +75,16 @@ ecb:
   series:
     - B.U2.EUR.4F.G_N_A.SV_C_YM.SR_9M
 
+# Kenneth R. French data library (added 2026-11-29, owner's approval): the
+# developed-market factors, daily, for the factor decomposition of the
+# pipeline. No key. Only these two files.
+french:
+  host: mba.tuck.dartmouth.edu
+  url: https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp
+  files:
+    - Developed_5_Factors_Daily_CSV.zip
+    - Developed_Mom_Factor_Daily_CSV.zip
+
 # SEC EDGAR (added 2026-10-22, owner's request): XBRL company facts for
 # point-in-time share counts and buyback/issuance cash flows of US filers. No
 # key; SEC requires a descriptive User-Agent with a contact email

@@ -25,7 +25,10 @@ from portfolio.degiro import read_statement
 STATEMENT_DIR = ROOT_DIR / "data" / "book" / "exports"
 UNKNOWN = "UNKNOWN"
 HISTORY_YEARS = 5
-_FUND_WORDS = ("UCITS", "ETF", "ETC")
+# Brokers cut fund names short, so an issuer of only funds counts too (not one
+# that is itself a listed share, such as Invesco or Amundi).
+_FUND_WORDS = ("UCITS", "ETF", "ETC", "ISHARES", "VANGUARD", "XTRACKERS", "SPDR", "LYXOR",
+               "VANECK")
 _NAME_NOISE = {"UCITS", "ETF", "ETC", "N.V.", "NV", "SA", "INC", "INC.", "PLC", "CORP", "CORP.",
                "CLASS", "A", "B", "ACC", "DIS", "USD", "EUR", "(ACC)", "1C"}
 # Yahoo suffixes where an instrument quoted in this currency may be listed.

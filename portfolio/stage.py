@@ -22,7 +22,7 @@ from config.settings import ROOT_DIR
 from correlations import analysis as correlation_analysis
 from correlations import data as correlation_data
 from correlations import html as correlation_html
-from portfolio import allocation, ecb, performance
+from portfolio import allocation, ecb, factor_stage, performance
 from portfolio.book import TYPES, Book
 from portfolio.datacheck import fetch_currency
 from portfolio.degiro import balances, read_statement
@@ -142,11 +142,27 @@ def check_balances(cash: pd.DataFrame, broker: pd.DataFrame, days) -> None:
                                  f"rows but {theirs:.2f} on the statement")
 
 
+def _todays_weights(book: Book, instruments: dict, closes: dict, fx: dict,
+                    values: pd.DataFrame, end: pd.Timestamp) -> dict[str, float]:
+    """Each holding's share of the book at `end`, from the same closes as the values."""
+    today = values["value"].iloc[-1]
+    weights = {}
+    for p in book.positions:
+        isin = next(i for i, e in instruments.items() if e.get("symbol") == p.symbol)
+        currency, series = closes[isin]
+        worth = p.quantity * performance._asof(series, end, p.symbol)
+        if currency != "EUR":
+            worth /= performance._asof(fx[currency], end, currency)
+        weights[p.symbol] = worth / today
+    return weights
+
+
 def run(book: Book, now: datetime, config: dict, instruments_path: Path | None = None,
         bars: Callable = fetch_bars, currency_of: Callable = fetch_currency,
         rate: Callable = ecb.fetch_rate,
         correlate: Callable | None = correlations_page,
-        history: Callable | None = fetch_total_return) -> Portfolio:
+        history: Callable | None = fetch_total_return,
+        factor_test: Callable | None = factor_stage.run) -> Portfolio:
     out = Portfolio()
     instruments = load_instruments(Path(instruments_path or INSTRUMENTS_PATH))
     trades, cash = read_statement(book.statement)
@@ -243,15 +259,7 @@ def run(book: Book, now: datetime, config: dict, instruments_path: Path | None =
     if history is not None:
         # A failure here is stated; the value, M2 and correlations stand.
         try:
-            today = values["value"].iloc[-1]
-            weights = {}
-            for p in book.positions:
-                isin = next(i for i, e in instruments.items() if e.get("symbol") == p.symbol)
-                currency, series = closes[isin]
-                worth = p.quantity * performance._asof(series, end, p.symbol)
-                if currency != "EUR":
-                    worth /= performance._asof(fx[currency], end, currency)
-                weights[p.symbol] = worth / today
+            weights = _todays_weights(book, instruments, closes, fx, values, end)
             tested = allocation_test(book, end, config, weights, history, rate)
             series = tested.pop("series", None)
             if series is not None:
@@ -259,6 +267,18 @@ def run(book: Book, now: datetime, config: dict, instruments_path: Path | None =
         except Exception as exc:  # noqa: BLE001 -- shown as not computed, never filled in
             tested = {"status": f"not computed: {type(exc).__name__}: {exc}", "rules": {}}
             out.warnings.append(f"allocation {tested['status']}")
+
+    decomposition = None
+    if history is not None and factor_test is not None:
+        # As above: a failure is stated and the other figures stand.
+        try:
+            decomposition = factor_test(book, returns, values["estimated"],
+                                        _todays_weights(book, instruments, closes, fx,
+                                                        values, end), end, history)
+            out.files["factors.csv"] = factor_stage.table(decomposition)
+        except Exception as exc:  # noqa: BLE001 -- shown as not computed, never filled in
+            decomposition = {"status": f"not computed: {type(exc).__name__}: {exc}"}
+            out.warnings.append(f"factors {decomposition['status']}")
 
     table = values.assign(book_return=returns, benchmark_return=bench, risk_free=risk_free)
     out.files["weekly.csv"] = table.to_csv(index_label="friday")
@@ -269,6 +289,7 @@ def run(book: Book, now: datetime, config: dict, instruments_path: Path | None =
     out.summary = {
         "window_end": str(end.date()), "m2": measures, "rules": rules,
         "estimated": sorted(estimate), "unavailable": unavailable, "allocation": tested,
+        "factors": decomposition,
         "correlation_notes": notes,
         "fx_note": "USD holdings carry currency risk; the hedged benchmark does not.",
         "sources": {"prices": "Yahoo", "fx": "Yahoo (values), FRED (correlations)",

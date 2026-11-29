@@ -56,7 +56,7 @@ it needs or stops with the reason; it never fills in a guess.
 | 3a Book, data check, research | built | Fresh prices and FX, research per holding, thesis exit levels |
 | 3b Portfolio | built | Weekly values from the broker statement, M2 against `IWDE.AS`, correlations |
 | 3c Allocation rules | built | Walk-forward against the index and equal weight, deflated Sharpe ratio |
-| 3d Factor decomposition | planned | Kenneth French developed-market factors |
+| 3d Factor decomposition | built | Kenneth French developed-market factors, weekly |
 | 3e Desk note | planned | HTML to PDF |
 
 ```powershell
@@ -469,6 +469,7 @@ portfolio/
   importer.py           your statement into the private book (import_statement.py)
   performance.py        weekly values, returns, M2, listing checks
   allocation.py         allocation rules walked forward
+  french.py, factors.py, factor_stage.py   factor decomposition
   thesis_check.py       exit levels against the last close
   stage.py, run.py      the stages and the order of a run
   run_index.py          index.html of a run

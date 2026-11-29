@@ -198,7 +198,7 @@ class TestStage:
             yaml.safe_dump({"AA": {"symbol": symbol, "currency": "EUR"}}), encoding="utf-8")
         return load_book(tmp_path / "book.yaml")
 
-    def _run(self, tmp_path, book, history=None):
+    def _run(self, tmp_path, book, history=None, factor_test=None):
         def bars(symbol, start):
             index = pd.bdate_range(start, "2026-01-16")
             close = 50.0 + np.arange(len(index)) % 3 * 0.5
@@ -208,7 +208,7 @@ class TestStage:
         return stage.run(book, datetime(2026, 1, 17, 12, tzinfo=timezone.utc), CONFIG,
                          tmp_path / "map.yaml", bars=bars, currency_of=lambda s: "EUR",
                          rate=lambda start: pd.Series(2.0, index=pd.bdate_range(start, periods=900)),
-                         correlate=None, history=history)
+                         correlate=None, history=history, factor_test=factor_test)
 
     def test_figures_from_a_statement(self, tmp_path):
         result = self._run(tmp_path, self._setup(tmp_path))
@@ -226,6 +226,18 @@ class TestStage:
         assert any(w.startswith("allocation not computed") for w in result.warnings)
         assert result.summary["m2"] and result.summary["rules"] and "weekly.csv" in result.files
         assert "allocation.csv" not in result.files
+
+    def test_a_failed_factor_step_keeps_the_other_figures(self, tmp_path):
+        def history(symbol, start):
+            return pd.Series(50.0, index=pd.bdate_range(start, "2026-01-16"))
+
+        def broken(*args):
+            raise stage.StageError("no factor files")
+
+        result = self._run(tmp_path, self._setup(tmp_path), history, broken)
+        assert result.summary["factors"]["status"].startswith("not computed")
+        assert result.summary["m2"] and "weekly.csv" in result.files
+        assert "factors.csv" not in result.files
 
     def test_a_cash_difference_stops(self, tmp_path):
         with pytest.raises(stage.StageError, match="cash"):

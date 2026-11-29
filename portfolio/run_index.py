@@ -128,6 +128,61 @@ def _allocation(tested: dict | None, fx_note: str) -> str:
         '<a href="allocation.csv">Weekly returns</a>.</p>')
 
 
+def _factors(result: dict | None) -> str:
+    if not result:
+        return ""
+    head = "<h2>Factor decomposition (developed markets, USD)</h2>"
+    if result["status"] != "ok":
+        return f"{head}<p>{_e(result['status'])}</p>"
+
+    def row(name, r):
+        if r["status"] != "ok":
+            return (f"<tr><td>{_e(name)}</td><td colspan=\"9\">{_e(r['status'])} "
+                    f"({r.get('weeks', 0)} weeks)</td></tr>")
+        betas = "".join(f"<td>{b['value']:+.2f}<br><small>p {b['p']:.3f}</small></td>"
+                        for b in r["betas"].values())
+        alpha = r.get("alpha")
+        shown = "not shown (hindsight)" if alpha is None else (
+            f"{alpha['times_52']:+.1%} &plusmn; {alpha['standard_error_times_52']:.1%}"
+            f"<br><small>p {alpha['p']:.3f}</small>")
+        short = " <small>(below the 52-week minimum)</small>" if r.get("below_minimum") else ""
+        period = f"<br><small>{_e(r.get('start'))} to {_e(r.get('end'))}</small>"
+        return (f"<tr><td>{_e(name)}</td><td>{r['weeks']}{short}{period}</td><td>{shown}</td>"
+                f"{betas}<td>{r['adjusted_r_squared']:.2f} ({r['r_squared']:.2f})</td></tr>")
+
+    rows = row("book (actual)", result["book"])
+    rows += row("book without estimated weeks", result["book_without_estimates"])
+    rows += row("today's mix (hindsight)", result["current_mix"])
+    rows += "".join(row(s + (" (ETF)" if r.get("type") == "etf" else ""), r)
+                    for s, r in result["holdings"].items())
+    level = result["bonferroni_alpha"]
+    bar = "" if level is None else (
+        f" {result['holdings_tested']} holding alphas were tested: only a p below "
+        f"{level:.4f} counts (Bonferroni).")
+    return (
+        f"{head}<p>Weekly returns, factors through {_e(result['factors_through'])}; "
+        f"{result['book_weeks_after_factor_data']} later week(s) of the book are not in it. "
+        f"The book has {result['book_estimated_weeks']} estimated week(s) in the window. "
+        f"Weeks dropped for missing factor values: {result['weeks_dropped_missing']}.{bar} "
+        "Today's mix is rebalanced weekly to today's weights, without costs or cash, over the "
+        f"weeks all holdings exist (limited by {_e(result['current_mix']['window_limited_by'])})."
+        f" Left out of the mix for want of an exchange rate: "
+        f"{_e(', '.join(result['current_mix']['left_out']) or 'none')}. A rate missing on a "
+        "holiday is carried for at most 7 days."
+        " The book's EUR values use Yahoo exchange rates and are converted to USD with FRED's, "
+        "which leaves a small error. European listings close before US ones. The risk-free rate "
+        "here is French's US T-bill, not the ECB rate of M2.</p>"
+        "<p>The &plusmn; is one standard error of the alpha a year: an alpha smaller than "
+        "about twice it cannot be told from zero, and an effect needs about 2.8 times it to be "
+        "found four times in five. The alpha of a sector or country ETF is a bet on that sector "
+        "or country that these six factors do not capture, not skill in picking it.</p>"
+        "<table><thead><tr><th>Subject</th><th>Weeks</th>"
+        "<th>Alpha a year (x52) &plusmn; s.e.</th><th>Market</th><th>Size (small - big)</th>"
+        "<th>Value (value - growth)</th><th>Profitability (robust - weak)</th>"
+        "<th>Investment (careful - aggressive)</th><th>Momentum</th><th>Adj. R2 (R2)</th></tr></thead>"
+        f"<tbody>{rows}</tbody></table><p><a href=\"factors.csv\">All figures</a>.</p>")
+
+
 def _allocation_of(manifest: dict) -> str:
     figures = manifest.get("portfolio") or {}
     return _allocation(figures.get("allocation"), figures.get("fx_note", ""))
@@ -158,5 +213,6 @@ def render_index(manifest: dict) -> str:
         f"</head><body><main><h1>Run {_e(manifest['run_date'])}</h1><p>{_e(state)} "
         f"Model {_e(manifest['model_version'])}. Research output, not financial advice.</p>"
         f"{_list('Errors', manifest['errors'])}{_portfolio(manifest.get('portfolio'))}"
-        f"{_allocation_of(manifest)}{table}"
+        f"{_allocation_of(manifest)}"
+        f"{_factors((manifest.get('portfolio') or {}).get('factors'))}{table}"
         f"{_list('Warnings', manifest['warnings'])}</main></body></html>")

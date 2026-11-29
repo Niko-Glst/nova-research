@@ -5,8 +5,8 @@ portfolio, and how its output is graded. This file is the contract: each stage
 lists what it reads and what it writes. Code follows it phase by phase; a
 phase starts only after the owner's OK on the previous one.
 
-Status (2026-11-29): P0, P1a, P1b and P3a-c built; P2 done except shortened
-sessions (deferred); P3d and P3e not built. Nothing exists as code unless marked
+Status (2026-11-29): P0, P1a, P1b and P3a-d built; P2 done except shortened
+sessions (deferred); P3e not built. Nothing exists as code unless marked
 **built** or listed here.
 
 ## 1. Why a pipeline
@@ -195,9 +195,33 @@ Settings in `config/pipeline.yaml`, section `allocation`.
 
 ### 3d. Factor decomposition (phase P3d, correlation plan phase 3)
 
-Holdings against the Kenneth French developed-market factors, in USD, with the
-FX source and the factors' download date in the manifest. Needs the French
-library on the allowlist first.
+Kenneth French's developed-market factors (market, size, value, profitability,
+investment, momentum), in USD, from the two daily files on the allowlist.
+
+- **Weekly:** daily factors and risk-free rate compounded over the days after
+  the previous Friday up to and including this one; only complete weeks, a week
+  with a missing value is dropped and counted. The rebuilt book is too short
+  for monthly returns.
+- **Subjects:** the book's actual weekly returns; today's weights held constant
+  (hindsight: rebalanced weekly, no costs, no cash) over the weeks all holdings
+  exist, with betas only (its alpha would be hindsight); each holding over up to
+  5 years of dividend-adjusted closes. At least 52 weeks, else "not enough
+  history".
+- **Estimates:** the book is also regressed without the weeks whose value rests
+  on an estimate (either end of the week), shown beside it even below 52 weeks
+  (20 at least) and marked so.
+- Each alpha is shown with its standard error a year. An ETF's alpha is a sector
+  or country bet the factors do not capture, not selection skill.
+- **FX:** FRED daily series (Yahoo FX was rejected, see the allowlist); USD
+  listings need none; a currency without a series is "not computed". The book's
+  EUR values use Yahoo rates, which leaves a small error after conversion.
+- **Statistics:** OLS with Newey-West errors (lag `floor(4 (n/100)^(2/9))`),
+  Student-t p-values with n-7 degrees of freedom, R2 and adjusted R2, alpha per
+  week and times 52. Holding alphas are judged at 0.05 divided by their number
+  (Bonferroni); the book and the mix are outside that family.
+- The output states the last factor week, the weeks lost after it and the
+  book's estimated weeks; the manifest records download time, last factor date
+  and the hash of each zip. A failure is "not computed"; the rest stands.
 
 ### 3e. Desk note (phase P3e)
 

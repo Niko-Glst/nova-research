@@ -72,6 +72,17 @@ def test_a_sale_listed_before_its_purchase_leaves_nothing():
     assert importer.positions_of(trades) == {}
 
 
+def test_a_fund_name_cut_short_by_the_broker_is_still_a_fund(tmp_path):
+    rows = [("01-01-2026", "", "flatex Deposit", "EUR", "1.000,00"),
+            ("02-01-2026", "AA", "Koop 10 @ 50 EUR", "EUR", "-500,00")]
+    source = _statement(tmp_path / "mine.csv", rows)
+    raw = source.read_text(encoding="utf-8").replace(",X,AA,", ",ISHARES EXAMPLE INDEX FD SHRT,AA,")
+    source.write_text(raw, encoding="utf-8")
+    book, _ = importer.build(source, search=lambda q: ["AA.AS"], bars=_bars(),
+                             currency_of=lambda s: "EUR")
+    assert book["positions"][0]["type"] == "etf"
+
+
 def test_the_same_ticker_is_tried_on_other_exchanges():
     found = list(importer.candidates("XX", "FOO UCITS ETF", "EUR",
                                      lambda query: ["FOO.L"] if query == "XX" else []))
