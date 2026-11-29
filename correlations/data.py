@@ -39,6 +39,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
+from common import clock
 from agents.ta_analyst import fetch_price_history
 from common.files import atomic_write, atomic_write_text
 from config.settings import load_allowed_sources
@@ -285,7 +286,7 @@ def to_exchange_dates(close: pd.Series) -> tuple[pd.Series, list[str]]:
 def load_prices(
     symbol: str,
     refresh: bool = False,
-    cache_dir: Path = CACHE_DIR,
+    cache_dir: Path | None = None,
     fetcher: Fetcher = fetch_price_history,
     now: datetime | None = None,
 ) -> PriceSeries:
@@ -295,8 +296,8 @@ def load_prices(
     prices are still real prices. With no cache at all, the error propagates.
     """
     symbol = symbol.strip().upper()
-    now = now or datetime.now(timezone.utc)
-    cache_dir = Path(cache_dir)
+    now = now or clock.now(timezone.utc)
+    cache_dir = Path(cache_dir or CACHE_DIR)
     csv_path = cache_dir / f"{_cache_stem(symbol)}.csv"
     meta_path = cache_dir / f"{_cache_stem(symbol)}.meta.json"
 

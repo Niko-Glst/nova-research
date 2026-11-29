@@ -53,6 +53,7 @@ from correlations.estimators import (
     spearman,
 )
 from correlations.regimes import RegimeAnalysis, analyze_regimes
+from correlations.timeseries import DataPipeline, TimeSeriesAnalysis, analyze_timeseries
 from correlations.synchronicity import (
     EppsFlag,
     cross_continent_pairs,
@@ -135,6 +136,10 @@ class CorrelationAnalysis:
     notes: tuple[str, ...] = ()
     # Out-of-sample ranking of the estimators, on the investor's daily view.
     evaluation: WalkForwardResult | None = None
+    # Every stage of the price data, from loaded closes to the investor's currency.
+    pipeline: DataPipeline | None = None
+    # Rolling statistics and time-series tests, on the investor's daily view.
+    timeseries: TimeSeriesAnalysis | None = None
 
     def view(self, name: str) -> CurrencyView | None:
         return next((v for v in self.views if v.name == name), None)
@@ -283,7 +288,7 @@ Loader = Callable[..., pd.Series]
 
 def _loader(
     refresh: bool,
-    cache_dir: Path,
+    cache_dir: Path | None,
     fetcher: data.Fetcher,
     now: datetime | None,
     start: str | None,
@@ -310,8 +315,13 @@ def _fx_per_eur(
     load: Loader,
     fx_fetcher: data.Fetcher,
     fetch_log: list[str],
+    removed: dict[str, tuple[pd.Timestamp, ...]] | None = None,
 ) -> tuple[dict[str, pd.Series], dict[str, str]]:
-    """Each needed currency per 1 EUR from FRED, with bad quotes removed and logged."""
+    """Each needed currency per 1 EUR from FRED, with bad quotes removed and logged.
+
+    The removed dates are also put in `removed` when given, so the report can
+    mark them on the FX chart.
+    """
     components = {
         s: load(f"{fred.PREFIX}{s}", fx_fetcher)
         for s in sorted({s for r in recipes.values() for s in r.series})
@@ -322,6 +332,8 @@ def _fx_per_eur(
         cleaned, bad = data.remove_reversal_spikes(data.build_fx_per_eur(recipe, components))
         fx[major] = cleaned
         labels[major] = recipe.label
+        if removed is not None:
+            removed[major] = tuple(bad)
         if bad:
             dates = ", ".join(d.date().isoformat() for d in bad)
             fetch_log.append(
@@ -342,7 +354,7 @@ def run_analysis(
     symbols: list[str] | None = None,
     fetcher: data.Fetcher = fetch_price_history,
     fx_fetcher: data.Fetcher = fred.fetch_fred_series,
-    cache_dir: Path = data.CACHE_DIR,
+    cache_dir: Path | None = None,
     config: dict | None = None,
     now: datetime | None = None,
     evaluate: bool = True,
@@ -393,6 +405,10 @@ def run_analysis(
     )
 
     views = [_build_view(LOCAL, _local_convention(listings), closes, frequencies, ctx)]
+    fx: dict[str, pd.Series] = {}
+    labels: dict[str, str] = {}
+    fx_removed: dict[str, tuple[pd.Timestamp, ...]] = {}
+    converted: dict[str, pd.Series] = {}
 
     currencies = [listing.currency for listing in listings.values()]
     recipes = data.required_fx(currencies, base, config)
@@ -405,14 +421,13 @@ def run_analysis(
             f"identical to the local one and is not repeated."
         )
     else:
-        fx, labels = _fx_per_eur(recipes, load, fx_fetcher, fetch_log)
+        fx, labels = _fx_per_eur(recipes, load, fx_fetcher, fetch_log, fx_removed)
         timing: list[data.FxTimingCheck] = []
         for major, rate in fx.items():
             check = data.fx_timing_check(proxy, proxy_close, f"{major} per EUR", rate)
             timing.append(check)
             if check.note and not check.aligned:
                 notes.append(check.note)
-        converted: dict[str, pd.Series] = {}
         logs: list[ConversionLog] = []
         for symbol, close in closes.items():
             series, log = data.convert_to_base(
@@ -444,6 +459,25 @@ def run_analysis(
             currency_convention=views[-1].convention,
         )
 
+    pipeline = DataPipeline(
+        base=base,
+        currencies=MappingProxyType({s: listing.currency for s, listing in listings.items()}),
+        local=MappingProxyType(dict(closes)),
+        converted=MappingProxyType(converted),
+        fx=MappingProxyType(fx),
+        fx_removed=MappingProxyType(fx_removed),
+        fx_labels=MappingProxyType(labels),
+    )
+    timeseries = None
+    if investor_daily is not None:
+        investor_closes = converted if converted else closes
+        try:
+            timeseries = analyze_timeseries(investor_daily.returns, investor_daily.market, proxy,
+                                            closes=investor_closes)
+        except Exception as exc:  # the over-time view must never sink the whole report
+            notes.append(f"Rolling statistics and time-series tests failed "
+                         f"({type(exc).__name__}: {exc}).")
+
     return CorrelationAnalysis(
         universe=universe,
         base_currency=base,
@@ -456,6 +490,8 @@ def run_analysis(
         winsorized=winsorize_returns,
         notes=tuple(notes),
         evaluation=evaluation,
+        pipeline=pipeline,
+        timeseries=timeseries,
     )
 
 
@@ -485,7 +521,7 @@ def load_returns(
     refresh: bool = False,
     fetcher: data.Fetcher = fetch_price_history,
     fx_fetcher: data.Fetcher = fred.fetch_fred_series,
-    cache_dir: Path = data.CACHE_DIR,
+    cache_dir: Path | None = None,
     config: dict | None = None,
     now: datetime | None = None,
 ) -> ReturnsData:

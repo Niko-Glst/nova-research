@@ -32,6 +32,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from agents import html_report, report_archive, research_report, signal_snapshots
+from common.locking import history_lock
 from common.tickers import valid_ticker as _valid_ticker
 from config.settings import ROOT_DIR
 
@@ -42,8 +43,6 @@ REPORTS_DIR = ROOT_DIR / "reports"
 # re-running the analysis. Keyed by job id.
 _reports: dict[str, research_report.ResearchReport] = {}
 _reports_lock = threading.Lock()
-# Report files and the snapshot history are shared by every analysis thread.
-_files_lock = threading.Lock()
 
 
 INDEX_PAGE = """<!doctype html>
@@ -404,7 +403,15 @@ def _write_report_file(report: research_report.ResearchReport) -> None:
     failed write is reported on the console; the report itself is still served.
     A run without a peer comparison can give another verdict, so it is not recorded.
     """
-    with _files_lock:
+    # Report files and history are shared with other threads and processes.
+    try:
+        _write_locked(report)
+    except OSError as exc:
+        print(f"{report.symbol}: nothing saved -- {exc}", file=sys.stderr)
+
+
+def _write_locked(report: research_report.ResearchReport) -> None:
+    with history_lock():
         try:
             report_archive.save_report(report, REPORTS_DIR)
         except Exception as exc:
@@ -415,7 +422,9 @@ def _write_report_file(report: research_report.ResearchReport) -> None:
                   file=sys.stderr)
             return
         try:  # build the point-in-time signal history; never fail the run over it
-            signal_snapshots.record(report)
+            if signal_snapshots.record(report) is None:
+                print(f"{report.symbol}: not added to the track record (already recorded "
+                      "today).", file=sys.stderr)
         except Exception as exc:
             print(f"{report.symbol}: signal snapshot not saved -- {type(exc).__name__}: {exc}",
                   file=sys.stderr)

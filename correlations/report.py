@@ -419,6 +419,44 @@ def _evaluation_lines(analysis: CorrelationAnalysis) -> list[str]:
     return lines
 
 
+def _timeseries_lines(analysis: CorrelationAnalysis) -> list[str]:
+    """Rolling figures and the two time-series tests, most significant first."""
+    ts = analysis.timeseries
+    if ts is None:
+        return []
+    from correlations.timeseries import WINDOW_LABELS
+
+    lines = ["", _rule(), "  OVER TIME (investor view, daily)", _rule()]
+    for c in ts.checks:
+        lines.append(
+            f"    {c.symbol:<10s} ADF log price {c.adf_price:6.2f} "
+            f"({'stationary' if c.price_stationary else 'unit root not rejected'}), "
+            f"return {c.adf_return:6.2f} (5% critical {c.critical_5:.2f}); "
+            f"Ljung-Box squared returns p {c.ljung_box_squared_p:.3f}"
+            f"{' -> volatility clusters' if c.volatility_clusters else ''}")
+    windows = [w for w in ts.windows]
+    head = "".join(f"{WINDOW_LABELS.get(w, str(w)):>10s}" for w in windows)
+    lines.append(f"    Latest rolling correlation{'':<14s}{head}")
+    pairs = sorted({(p.asset_a, p.asset_b) for p in ts.versus_market + ts.pairs})
+    for a, b in pairs:
+        cells = "".join(
+            f"{_fmt(p.latest) if (p := ts.path(a, b, w)) else '':>10s}" for w in windows)
+        lines.append(f"      {a + '-' + b:<34s}{cells}")
+    tests = sorted(ts.constancy, key=lambda c: (np.nan_to_num(c.p_adjusted, nan=2.0)))
+    lines.append("    Constant correlation (Wied et al. 2012), and last 9 months vs before:")
+    for c in tests[: TOP_N * 2]:
+        r = ts.recent_of(c.asset_a, c.asset_b)
+        recent = (f"recent {_fmt(r.recent)} vs {_fmt(r.earlier)}, adj p {r.p_adjusted:.3f}"
+                  if r else "recent: too short")
+        gap = f", largest gap {c.largest_gap.date()}" if c.largest_gap is not None else ""
+        lines.append(f"      {c.asset_a + '-' + c.asset_b:<24s} Q {c.statistic:5.2f}, adj p "
+                     f"{c.p_adjusted:.3f}{'*' if c.rejected else ' '}{gap}; {recent}"
+                     f"{'*' if r and r.rejected else ''}")
+    lines.append("    * significant after Benjamini-Hochberg at 5%.")
+    lines += [f"    {n}" for n in ts.notes]
+    return lines
+
+
 def format_analysis(analysis: CorrelationAnalysis) -> str:
     u = analysis.universe
     lines = [
@@ -491,6 +529,7 @@ def format_analysis(analysis: CorrelationAnalysis) -> str:
                 lines.append("    No pair moves by 0.05 or more when expressed in the base currency.")
 
     lines += _evaluation_lines(analysis)
+    lines += _timeseries_lines(analysis)
 
     lines += ["", _rule(), "  DATA", _rule()]
     lines += [f"    {entry}" for entry in analysis.fetch_log]

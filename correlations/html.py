@@ -30,6 +30,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from common import run_mode
 from correlations import charts
 from correlations.analysis import CorrelationAnalysis, CurrencyView, FrequencyResult
 from correlations.estimators import COVARIANCE_WINDOW, DEFAULT_COVARIANCE_METHOD
@@ -43,6 +44,9 @@ from correlations.evaluation import (
 from correlations.anchoring import ANCHOR_WINDOW
 from correlations.findings import build_findings, primary_view
 from correlations.pair import PairAnalysis, summary_lines
+from correlations.timeseries import CHART_COMPARISON as TS_CHART_COMPARISON
+from correlations.timeseries import CHART_WINDOW as TS_CHART_WINDOW
+from correlations.timeseries import WINDOW_LABELS
 from correlations.report import (
     LIMITATIONS,
     STRUCTURED_LABELS,
@@ -559,6 +563,192 @@ def _data_section(analysis: CorrelationAnalysis, view: CurrencyView) -> str:
     </section>"""
 
 
+def _indexed(close: pd.Series, start: pd.Timestamp) -> pd.Series:
+    s = close.dropna().loc[start:]
+    return s / s.iloc[0] * 100 if not s.empty and s.iloc[0] > 0 else s
+
+
+def _pipeline_section(analysis: CorrelationAnalysis, view: CurrencyView) -> str:
+    """Every stage of the data, asset by asset: loaded price, converted price,
+    daily return (the feature) with its flagged outliers, rolling volatility."""
+    pipe, ts = analysis.pipeline, analysis.timeseries
+    daily = view.frequency("daily")
+    if pipe is None or daily is None:
+        return ""
+    base = pipe.base if pipe.converted else None
+    outliers = {}
+    for o in daily.outliers:
+        outliers.setdefault(o.symbol, {})[o.date] = o.log_return
+    checks = {c.symbol: c for c in (ts.checks if ts else ())}
+    blocks = []
+    for i, symbol in enumerate(analysis.universe.symbols):
+        local = pipe.local.get(symbol)
+        if local is None or local.dropna().empty:
+            continue
+        start = daily.returns.index.min()
+        lines = {f"As loaded ({pipe.currencies.get(symbol, '?')})": _indexed(local, start)}
+        if base and symbol in pipe.converted:
+            lines[f"In {base}"] = _indexed(pipe.converted[symbol], start)
+        price = charts.line_chart(pd.DataFrame(lines), "1. Price, indexed to 100, log scale",
+                                  log=True, fmt="{:,.0f}", height=190)
+        ret = daily.returns[symbol].dropna() if symbol in daily.returns else pd.Series(dtype=float)
+        marks = pd.Series(outliers.get(symbol, {}), dtype=float)
+        returns = charts.line_chart(
+            pd.DataFrame({"Return": ret}),
+            f"2. Daily log return in {view.name if view.name != 'local' else 'local currency'} "
+            f"(the feature); dots = flagged outliers", markers=marks, fmt="{:+.1%}",
+            height=170, thin_lines=True, keep_extremes=True, zero_line=True)
+        vol = ""
+        asset = ts.asset(symbol) if ts else None
+        if asset is not None and not asset.volatility.empty:
+            cols = [w for w in (63, 189, 756) if w in asset.volatility.columns]
+            frame = asset.volatility[cols].rename(columns=lambda w: WINDOW_LABELS.get(w, str(w)))
+            vol = charts.line_chart(frame, "3. Rolling volatility, a year", fmt="{:.0%}",
+                                    height=170, reference=(asset.full_volatility, "full sample"))
+        check = checks.get(symbol)
+        check_text = ""
+        if check is not None:
+            check_text = (
+                f"<p class='muted'>Augmented Dickey-Fuller: log price {check.adf_price:.2f} "
+                f"({'stable mean' if check.price_stationary else 'no stable mean: a trend, not a level'}"
+                f"), daily return {check.adf_return:.2f} against a 5% critical value of "
+                f"{check.critical_5:.2f} ({'stable mean' if check.return_stationary else 'no stable mean'}"
+                f"). Ljung-Box on squared returns: p {check.ljung_box_squared_p:.3f}"
+                f"{', so calm and volatile spells cluster and one full-sample number hides them' if check.volatility_clusters else ''}."
+                f"</p>")
+        n_out = len(outliers.get(symbol, {}))
+        summary = (f"{_esc(symbol)}: {len(local.dropna()):,} closes "
+                   f"{local.dropna().index.min().date()} to {local.dropna().index.max().date()}, "
+                   f"{n_out} flagged outlier{'s' if n_out != 1 else ''}")
+        blocks.append(f"<details{' open' if i == 0 else ''}><summary>{summary}</summary>"
+                      f"{price}{returns}{vol}{check_text}</details>")
+    fx_blocks = []
+    for major, series in pipe.fx.items():
+        removed = pipe.fx_removed.get(major, ())
+        marks = series.reindex(pd.DatetimeIndex(removed), method="ffill") if removed else None
+        fx_blocks.append(charts.line_chart(
+            pd.DataFrame({f"{major} per EUR": series}),
+            f"{major} per EUR ({pipe.fx_labels.get(major, 'FRED')}); dots = bad quotes removed",
+            markers=marks, fmt="{:.4f}", height=170))
+    fx_html = (f"<h3>Exchange rates used for the conversion</h3>{''.join(fx_blocks)}"
+               if fx_blocks else "")
+    return f"""
+    <section class="card">
+      <h2>The data, step by step</h2>
+      <p class="muted">What every figure in this report is built from, so the data can be checked
+      by eye first. For each asset: (1) the closes as loaded, in the listing currency, and after
+      conversion; (2) the daily log return the estimates use, with the days flagged as outliers
+      (flagged, not removed); (3) its rolling volatility. Prices wander without a fixed mean, so
+      a correlation of price levels mostly measures two trends; returns have a stable mean, which
+      the Dickey-Fuller line under each asset tests.</p>
+      {''.join(blocks)}
+      {fx_html}
+    </section>"""
+
+
+def _timeseries_section(analysis: CorrelationAnalysis) -> str:
+    """Rolling correlation to the market and between assets, rolling beta, and the tests."""
+    ts = analysis.timeseries
+    if ts is None:
+        return ""
+    main, comp = WINDOW_LABELS[TS_CHART_WINDOW], WINDOW_LABELS.get(TS_CHART_COMPARISON, "")
+
+    def panel(a: str, b: str) -> str:
+        p, q = ts.path(a, b, TS_CHART_WINDOW), ts.path(a, b, TS_CHART_COMPARISON)
+        if p is None:
+            return ""
+        frame = {main: p.path}
+        if q is not None:
+            frame[comp] = q.path
+        return charts.line_chart(pd.DataFrame(frame), f"{a} vs {b}", y_range=(-1, 1),
+                                 band=(p.lower, p.upper), reference=(p.full_sample, "full sample"),
+                                 height=220, zero_line=True, width=440)
+
+    market_panels = []
+    for a in analysis.universe.symbols:
+        if a == ts.market:
+            continue
+        corr = panel(a, ts.market)
+        asset = ts.asset(a)
+        beta = ""
+        if asset is not None and not asset.beta.empty:
+            cols = [w for w in (TS_CHART_WINDOW, TS_CHART_COMPARISON) if w in asset.beta.columns]
+            beta = charts.line_chart(asset.beta[cols].rename(columns=lambda w: WINDOW_LABELS[w]),
+                                     f"{a}: beta to {ts.market}", height=220, zero_line=True,
+                                     reference=(asset.full_beta, "full sample"), width=440)
+        if corr or beta:
+            market_panels.append(f"<div class='grid2'><div>{corr}</div><div>{beta}</div></div>")
+    pair_keys = sorted({(p.asset_a, p.asset_b) for p in ts.pairs})
+    pair_panels = [panel(a, b) for a, b in pair_keys]
+    pair_html = ""
+    if pair_panels:
+        lead = ("Every pair" if ts.all_pairs_kept
+                else "The pairs the tests flag (all pairs are tested; see the table)")
+        pair_html = (f"<h3>Between the assets</h3><p class='muted'>{lead}.</p>"
+                     f"<div class='grid2'>{''.join(f'<div>{p}</div>' for p in pair_panels)}</div>")
+
+    def row(c) -> str:
+        r = ts.recent_of(c.asset_a, c.asset_b)
+        latest = "".join(
+            f"<td class='num'>{_fmt(p.latest) if (p := ts.path(c.asset_a, c.asset_b, w)) else ''}</td>"
+            for w in ts.windows)
+        full = next((p.full_sample for p in ts.versus_market + ts.pairs
+                     if {p.asset_a, p.asset_b} == {c.asset_a, c.asset_b}), float("nan"))
+        rec = (f"<td class='num'>{_fmt(r.recent)}</td><td class='num'>{_fmt(r.earlier)}</td>"
+               f"<td class='num'>{_fmt(r.p_adjusted, '.3f')}{'&nbsp;*' if r.rejected else ''}</td>"
+               if r else "<td></td><td></td><td></td>")
+        gap = c.largest_gap.date().isoformat() if c.largest_gap is not None else ""
+        return (f"<tr><td>{_esc(c.asset_a)}-{_esc(c.asset_b)}</td><td class='num'>{_fmt(full)}</td>"
+                f"{latest}{rec}<td class='num'>{_fmt(c.statistic, '.2f')}</td>"
+                f"<td class='num'>{_fmt(c.p_adjusted, '.3f')}{'&nbsp;*' if c.rejected else ''}</td>"
+                f"<td>{gap}</td></tr>")
+
+    tests = sorted(ts.constancy, key=lambda c: np.nan_to_num(c.p_adjusted, nan=2.0))
+    head = "".join(f"<th class='num'>{_esc(WINDOW_LABELS.get(w, str(w)))}</th>" for w in ts.windows)
+    months = round(ts.recent[0].window / 21) if ts.recent else 9
+    table = (f"<div class='scroll'><table><tr><th>Pair</th><th class='num'>Full sample</th>{head}"
+             f"<th class='num'>Last {months}m</th><th class='num'>Before</th><th class='num'>Adj. p"
+             f"</th><th class='num'>Constancy Q</th><th class='num'>Adj. p</th><th>Largest gap</th>"
+             f"</tr>{''.join(row(c) for c in tests)}</table></div>")
+    vol_rows = "".join(
+        f"<tr><td>{_esc(a.symbol)}</td><td class='num'>{a.full_volatility:.1%}</td>"
+        + "".join(f"<td class='num'>{a.latest_volatility[w]:.1%}</td>" if w in a.latest_volatility
+                  else "<td></td>" for w in ts.windows)
+        + f"<td class='num'>{_fmt(a.full_beta, '.2f')}</td>"
+        + "".join(f"<td class='num'>{_fmt(a.latest_beta[w], '.2f')}</td>" if w in a.latest_beta
+                  else "<td></td>" for w in ts.windows)
+        + "</tr>" for a in ts.assets)
+    vol_table = (f"<details><summary>Rolling volatility and beta, latest values</summary>"
+                 f"<div class='scroll'><table><tr><th>Asset</th><th class='num'>Vol, full</th>{head}"
+                 f"<th class='num'>Beta, full</th>{head}</tr>{vol_rows}</table></div></details>")
+    notes = "".join(f"<li>{_esc(n)}</li>" for n in ts.notes)
+    return f"""
+    <section class="card">
+      <h2>Correlation over time, with tests</h2>
+      <p class="muted">Rolling figures on windows of 3, 6 and 9 months (the competition's length or
+      shorter) and of 1, 3 and 5 years for comparison. Charts show the {_esc(main)} window with its
+      95% band and the {_esc(comp)} window next to it; the dashed line is the full-sample value.
+      The band uses Fisher's z with Bartlett's effective number of observations, because
+      autocorrelated returns carry less information than their count. It is pointwise: over a
+      long path some days fall outside it by chance.</p>
+      <h3>Against the market ({_esc(ts.market)})</h3>
+      {''.join(market_panels)}
+      {pair_html}
+      <h3>Did the correlation really change?</h3>
+      <p class="muted">Two tests per pair. <b>Constancy</b>: the fluctuation test of Wied, Kramer and
+      Dehling (2012) compares the correlation of the first j days with the full-sample one for
+      every j, with a Newey-West variance; it runs on returns divided by their EWMA volatility of
+      the previous day, because the test assumes constant variances and volatility clusters.
+      "Largest gap" is where the running correlation strayed furthest. <b>Last {months} months
+      against before</b>: two disjoint samples, Fisher z with effective sample sizes. Both are
+      corrected for the number of pairs with Benjamini-Hochberg; * = significant at 5% after
+      correction.</p>
+      {table}
+      {vol_table}
+      {f'<ul class="muted">{notes}</ul>' if notes else ''}
+    </section>"""
+
+
 def _other_view_section(view: CurrencyView, order: list[str]) -> str:
     daily = view.frequency("daily") or view.frequency("weekly")
     if daily is None or daily.estimates["pearson"].matrix.isna().all().all():
@@ -642,7 +832,7 @@ def render(analysis: CorrelationAnalysis) -> str:
         for f in build_findings(analysis)
     )
     other = [v for v in analysis.views if v is not view]
-    sections = ""
+    sections = _pipeline_section(analysis, view)
     if lead is not None:
         sections += _matrices_section(lead, order)
         if lead.clustering is not None:
@@ -655,6 +845,7 @@ def render(analysis: CorrelationAnalysis) -> str:
         sections += _regime_section(lead, order) if daily is not None else ""
         sections += _tail_section(lead) if daily is not None else ""
         sections += _over_time_section(lead, weekly)
+        sections += _timeseries_section(analysis)
         sections += _spectrum_section(lead)
     sections += _evaluation_section(analysis)
     sections += _currency_section(analysis)
@@ -701,6 +892,7 @@ class ArchivedRun:
 def _write(document: str, name: str, base: str, directory: Path | str,
            now: datetime | None) -> Path:
     """Latest copy, a dated archive copy that is never overwritten, and the index."""
+    run_mode.refuse_in_replay("correlations.html._write")
     now = now or datetime.now()
     root = Path(directory)
     archive = root / ARCHIVE_DIR
@@ -897,6 +1089,7 @@ def list_runs(directory: Path | str = REPORT_DIR) -> dict[str, list[ArchivedRun]
 
 
 def write_index(directory: Path | str = REPORT_DIR) -> Path:
+    run_mode.refuse_in_replay("correlations.html.write_index")
     root = Path(directory)
     sections = []
     for universe, items in list_runs(root).items():

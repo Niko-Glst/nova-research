@@ -29,6 +29,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from agents import report_archive, signal_snapshots, snapshot_store  # noqa: E402
+from common.locking import history_lock
 
 # Wide-row keys that are not fields in the long store.
 _NOT_FIELDS = {"recorded_at", "symbol", "asof", "schema_version", "model_version"}
@@ -66,6 +67,12 @@ def assert_round_trip(rows: list[dict[str, str]], back: list[dict[str, str]]) ->
 
 
 def migrate(csv_path: Path | None = None, store_dir: Path | None = None) -> dict:
+    """Hold the history lock throughout: no run may be recorded halfway."""
+    with history_lock():
+        return _migrate(csv_path, store_dir)
+
+
+def _migrate(csv_path: Path | None, store_dir: Path | None) -> dict:
     csv_path = Path(csv_path or signal_snapshots.SNAPSHOT_PATH)
     store_dir = Path(store_dir or snapshot_store.STORE_DIR)
     if snapshot_store.active(store_dir):

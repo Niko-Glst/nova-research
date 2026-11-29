@@ -34,6 +34,9 @@ from pathlib import Path
 
 import pandas as pd
 
+from common import run_mode
+from common.files import atomic_write
+from common.locking import history_lock
 from config.settings import ROOT_DIR, load_scoring_config
 
 _CFG = load_scoring_config()
@@ -115,6 +118,7 @@ def long_to_wide(frame: pd.DataFrame) -> list[dict[str, str]]:
 
 def append(frame: pd.DataFrame, store_dir: Path | None = None) -> Path:
     """Write `frame` as a new part file; never touches existing parts."""
+    run_mode.refuse_in_replay("snapshot_store.append")
     _require_pyarrow()
     missing = set(LONG_COLUMNS) - set(frame.columns)
     if missing:
@@ -126,7 +130,9 @@ def append(frame: pd.DataFrame, store_dir: Path | None = None) -> Path:
     out = frame[list(LONG_COLUMNS)].astype({c: "string" for c in LONG_COLUMNS
                                             if c != "schema_version"})
     out["schema_version"] = out["schema_version"].astype("int64")
-    out.to_parquet(path, engine="pyarrow", index=False)
+    with history_lock():
+        # Atomic: a reader must never see half a part file.
+        atomic_write(path, lambda p: out.to_parquet(p, engine="pyarrow", index=False))
     return path
 
 

@@ -23,6 +23,7 @@ from datetime import date
 
 import pandas as pd
 
+from common import clock
 from agents import breadth_analyst as ba
 from agents import flow_analyst as fl
 from agents import implied_move, snapshot_store
@@ -37,7 +38,7 @@ UNIVERSE = str(_CFG["history"]["universe"])
 
 def issuance_reference(as_of: date | None = None) -> dict[str, float] | None:
     """Latest net issuance per ticker known by `as_of`, from the SEC backfill; None if absent."""
-    as_of = as_of or date.today()
+    as_of = as_of or clock.today()
     try:
         long = snapshot_store.load(source=snapshot_store.SEC_PIT)
     except snapshot_store.StoreUnavailable:

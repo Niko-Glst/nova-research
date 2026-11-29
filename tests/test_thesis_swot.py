@@ -31,6 +31,7 @@ def _peers(relative: dict, niche: str = "Test Niche") -> PeerComparison:
         symbol_metrics={k: 1.0 for k in relative},
         peer_medians={k: 1.0 for k in relative},
         relative=relative,
+        peer_values={k: {"AAA": 1.0, "BBB": 1.0, "CCC": 1.0} for k in relative},
         verdict="in-line",
         notes="",
     )

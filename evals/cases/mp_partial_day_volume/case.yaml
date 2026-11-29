@@ -1,0 +1,13 @@
+title: Partial intraday volume read as a full day
+origin: reconstructed
+source: >
+  Run of 2026-11-25 16:54 (local; US market open), reports/archive/MP_2026-11-25_1654.html:
+  volume 1,774,032 against a 20-day average of 6,804,196, "the move lacks conviction".
+  override.py puts that volume on the last bar of a 2026-11-28 capture and sets the
+  clock to 16:54 on that bar's day.
+# 2026-11-27 was a shortened session; the case tests the open market only.
+base: MP
+criteria:
+  # The owner counts an incomplete day as missing data (2026-11-28).
+  missing_is_unknown: {expected: PASS, missing: [volume], full_day_volume: 6772800}
+  verdict_change: {expected: PASS}

@@ -36,6 +36,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from common import run_mode
 from agents import breadth_analyst as ba
 from agents.flow_history import newey_west_t
 from config.settings import ROOT_DIR, load_scoring_config
@@ -176,6 +177,7 @@ def caveats(panel: pd.DataFrame) -> list[str]:
 
 def write_outputs(rows: list[Row], meta: dict, csv_path: Path | None = None,
                   html_path: Path | None = None) -> tuple[Path, Path]:
+    run_mode.refuse_in_replay("breadth_history.write_outputs")
     from agents.html_report import _STYLE
 
     csv_path, html_path = csv_path or OUTPUT_CSV, html_path or OUTPUT_HTML

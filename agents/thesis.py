@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
-from agents.fa_analyst import FundamentalRead
+from agents.fa_analyst import FundamentalRead, peers_label
 from agents.insider_analyst import InsiderRead
 from agents.sentiment_analyst import SentimentRead
 from agents.ta_analyst import TechnicalRead
@@ -150,8 +150,8 @@ def _valuation_conditions(fundamental: FundamentalRead) -> list[Condition]:
     if peers is None or not peers.peers_used:
         return conditions
 
-    forward_pe_rel = peers.relative.get("forward_pe")
-    trailing_pe_rel = peers.relative.get("trailing_pe")
+    forward_pe_rel = peers.judged("forward_pe")
+    trailing_pe_rel = peers.judged("trailing_pe")
 
     if forward_pe_rel is not None:
         if forward_pe_rel > 1.5:
@@ -163,7 +163,8 @@ def _valuation_conditions(fundamental: FundamentalRead) -> list[Condition]:
                     ),
                     current=(
                         f"Trades at {forward_pe_rel:.1f}x the peer median forward "
-                        f"P/E. That gap has to be closed by results."
+                        f"P/E ({peers_label(peers.count('forward_pe'))}). "
+                        f"That gap has to be closed by results."
                     ),
                     met=False,
                     metric="forward_pe",
@@ -174,7 +175,8 @@ def _valuation_conditions(fundamental: FundamentalRead) -> list[Condition]:
                 Condition(
                     claim=f"Valuation stays reasonable against {peers.niche} peers",
                     current=(
-                        f"Forward P/E at {forward_pe_rel:.2f}x the peer median, "
+                        f"Forward P/E at {forward_pe_rel:.2f}x the peer median "
+                        f"({peers_label(peers.count('forward_pe'))}), "
                         + ("at or below the group." if forward_pe_rel <= 1.0 else
                            f"a {forward_pe_rel - 1:.0%} premium, within the 1.5x this "
                            f"condition allows.")
@@ -187,20 +189,22 @@ def _valuation_conditions(fundamental: FundamentalRead) -> list[Condition]:
         conditions.append(
             Condition(
                 claim=f"Valuation stays reasonable against {peers.niche} peers",
-                current=f"Trailing P/E at {trailing_pe_rel:.2f}x the peer median.",
+                current=(f"Trailing P/E at {trailing_pe_rel:.2f}x the peer median "
+                         f"({peers_label(peers.count('trailing_pe'))})."),
                 met=trailing_pe_rel <= 1.2,
                 metric="trailing_pe",
             )
         )
 
     # Growth versus the group: a premium is defensible if growth is too.
-    growth_rel = peers.relative.get("revenue_growth")
+    growth_rel = peers.judged("revenue_growth")
     if growth_rel is not None and growth_rel > 1.0:
         conditions.append(
             Condition(
                 claim="Growth stays ahead of the peer group",
                 current=(
-                    f"Revenue growing {growth_rel:.1f}x the peer median rate. "
+                    f"Revenue growing {growth_rel:.1f}x the peer median rate "
+                    f"({peers_label(peers.count('revenue_growth'))}). "
                     f"This is what would justify paying up."
                 ),
                 met=True,

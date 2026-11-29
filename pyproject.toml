@@ -26,6 +26,7 @@ stats = [
 ]
 dev = [
     "pytest>=7.0",
+    "ruff>=0.17",
     "scipy>=1.11",
 ]
 

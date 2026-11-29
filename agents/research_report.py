@@ -185,7 +185,9 @@ def analyze(
     insider: insider_analyst.InsiderRead | None = None
     report_progress("insider", "Classifying Form 4 insider filings")
     try:
-        insider = insider_analyst.analyze(symbol, lookback_days=insider_lookback_days)
+        insider = insider_analyst.analyze(
+            symbol, lookback_days=insider_lookback_days,
+            company_name=fundamental.name if fundamental else "")
         report_progress("insider", f"Insider read: {insider.signal}")
     except Exception as exc:
         errors["insider"] = f"{type(exc).__name__}: {exc}"
@@ -463,15 +465,14 @@ def format_report(report: ResearchReport) -> str:
                 f"    {'metric':<20} {'this':>10} {'peer med':>10} {'vs peers':>10}",
                 f"    {'-' * 20} {'-' * 10} {'-' * 10} {'-' * 10}",
             ]
-            for name in sorted(peers.relative):
+            for name in sorted(peers.peer_medians):
                 own = peers.symbol_metrics.get(name)
                 med = peers.peer_medians.get(name)
-                rel = peers.relative[name]
                 if own is None or med is None:
                     continue
-                lines.append(
-                    f"    {name:<20} {own:>10.2f} {med:>10.2f} {rel:>9.2f}x"
-                )
+                lines.append("    " + fa_analyst.peer_row(peers, name, own, med))
+            lines.append(f"    A median of fewer than {fa_analyst.min_peers()} peers is "
+                         f"not used in any judgement.")
         elif peers is not None:
             lines += ["", f"  PEER COMPARISON: {peers.notes}"]
         lines.append("")
@@ -491,17 +492,21 @@ def format_report(report: ResearchReport) -> str:
     if report.insider is not None:
         insider = report.insider
         lines += ["-" * width, f"  INSIDER ACTIVITY -> {insider.signal.upper()}", "-" * width]
-        lines += [
-            f"  Window:           last {insider.lookback_days} days",
-            f"  Open-market buys: {insider.buy_count:>4}   "
-            f"{_format_money(insider.buy_value)}",
-            f"  Open-market sells:{insider.sell_count:>4}   "
-            f"{_format_money(insider.sell_value)}",
-            f"  Net flow:         {_format_money(insider.net_value)}",
-            f"  Senior leadership: {insider.senior_buy_count} buys, "
-            f"{insider.senior_sell_count} sells",
-            "",
-        ]
+        if insider.signal == "unknown":
+            # No rows is not "no trades": show no counts or amounts.
+            lines += [f"  Unknown: {insider.notes}", ""]
+        else:
+            lines += [
+                f"  Window:           last {insider.lookback_days} days",
+                f"  Open-market buys: {insider.buy_count:>4}   "
+                f"{_format_money(insider.buy_value)}",
+                f"  Open-market sells:{insider.sell_count:>4}   "
+                f"{_format_money(insider.sell_value)}",
+                f"  Net flow:         {_format_money(insider.net_value)}",
+                f"  Senior leadership: {insider.senior_buy_count} buys, "
+                f"{insider.senior_sell_count} sells",
+                "",
+            ]
         for reason in insider.reasons:
             lines.append(f"    - {reason}")
         trades = insider.open_market_trades

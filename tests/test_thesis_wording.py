@@ -14,7 +14,8 @@ from agents.fa_analyst import FundamentalRead, PeerComparison
 def _peers(forward_pe_rel: float) -> PeerComparison:
     return PeerComparison(niche="Internet Content & Information", peers_used=["GOOGL", "NFLX"],
                           is_sector_fallback=False, symbol_metrics={}, peer_medians={},
-                          relative={"forward_pe": forward_pe_rel}, verdict="expensive", notes="")
+                          relative={"forward_pe": forward_pe_rel}, verdict="expensive", notes="",
+                          peer_values={"forward_pe": {"A": 1.0, "B": 1.0, "C": 1.0}})
 
 
 def _valuation_line(rel: float) -> str:

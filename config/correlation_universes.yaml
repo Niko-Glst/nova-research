@@ -75,6 +75,18 @@ universes:
       DBC: commodities
       VNQ: real_estate
 
+  nova_competition:
+    description: >-
+      Nova's first positions in the Flow Traders Investment Competition (NVIDIA,
+      Take-Two, gold) against the competition benchmark, the iShares MSCI World
+      EUR Hedged ETF. Swap the holdings with --symbols as the portfolio grows.
+    symbols: [NVDA, TTWO, GLD]
+    market_proxy: IWDE.AS
+    groups:
+      NVDA: single_stock
+      TTWO: single_stock
+      GLD: commodities
+
   us_mega_cap:
     description: >-
       The largest US technology stocks against the market (SPY, QQQ) and

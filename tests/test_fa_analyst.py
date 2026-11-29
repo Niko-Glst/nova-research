@@ -66,11 +66,12 @@ class TestCustomPeers:
 
         def ask(symbol, niche, suggested):
             asked.append((symbol, niche, bool(suggested)))
-            return ["PEER"]
+            return ["PEER", "PEER2", "PEER3"]
 
         result = fa.compare_to_peers("XYZ", self.METRICS, ask)
         assert asked == [("XYZ", "Healthcare", True)]
-        assert fetched == ["PEER"] and result.is_custom and result.verdict == "cheap"
+        assert fetched == ["PEER", "PEER2", "PEER3"] and result.is_custom
+        assert result.verdict == "cheap"  # three values: enough to judge
 
     def test_no_answer_keeps_the_sector(self, fetched):
         result = fa.compare_to_peers("XYZ", self.METRICS, lambda *a: None)
@@ -174,8 +175,8 @@ class TestNegativeMultiplesInComparison:
         assert "price_to_book" in comparison.relative
         assert "forward_pe" in comparison.notes
 
-    def test_negative_quality_metrics_still_compare(self, monkeypatch):
-        """A negative margin is real information, unlike a negative P/E."""
+    def test_a_negative_margin_shows_both_values_without_a_ratio(self, monkeypatch):
+        """The margin is information; a ratio of it is not (owner 2026-11-28)."""
         monkeypatch.setattr(
             fa, "fetch_fundamentals", lambda symbol: {"profit_margin": 0.01}
         )
@@ -187,7 +188,9 @@ class TestNegativeMultiplesInComparison:
                 "profit_margin": -0.55,
             },
         )
-        assert "profit_margin" in comparison.relative
+        assert "profit_margin" not in comparison.relative
+        assert comparison.symbol_metrics["profit_margin"] == -0.55
+        assert comparison.peer_medians["profit_margin"] == 0.01
 
 
 class TestResolvePeers:

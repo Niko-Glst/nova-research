@@ -35,6 +35,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from common import run_mode
 from agents import benchmarks
 from config.settings import ROOT_DIR, load_scoring_config
 
@@ -247,6 +248,7 @@ def to_frame(calls: Iterable[SettledCall]) -> pd.DataFrame:
 
 def write_outputs(calls: list[SettledCall], csv_path: Path | None = None,
                   html_path: Path | None = None) -> tuple[Path, Path]:
+    run_mode.refuse_in_replay("track_record.write_outputs")
     from agents.html_report import _STYLE
     from common.files import atomic_write, atomic_write_text
 

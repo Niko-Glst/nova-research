@@ -35,6 +35,7 @@ import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
+from common import clock
 from common.rate_limit import get_limiter
 from config.settings import get_finnhub_credentials, get_tiingo_credentials
 
@@ -75,7 +76,7 @@ class NewsItem:
         """Days since publication, or None when the date is unknown."""
         if self.published is None:
             return None
-        delta = datetime.now(timezone.utc) - self.published
+        delta = clock.now(timezone.utc) - self.published
         return max(0.0, delta.total_seconds() / 86400.0)
 
 
@@ -120,7 +121,7 @@ def fetch_tiingo_news(
     """
     credentials = get_tiingo_credentials()  # raises when TIINGO_API_KEY is unset
 
-    start = (datetime.now(timezone.utc) - timedelta(days=lookback_days)).date()
+    start = (clock.now(timezone.utc) - timedelta(days=lookback_days)).date()
     query = urllib.parse.urlencode(
         {
             "tickers": symbol.strip().upper(),
@@ -195,7 +196,7 @@ def fetch_finnhub_news(
     """
     credentials = get_finnhub_credentials()  # raises when FINNHUB_API_KEY is unset
 
-    end = datetime.now(timezone.utc).date() - timedelta(days=end_days_ago)
+    end = clock.now(timezone.utc).date() - timedelta(days=end_days_ago)
     start = end - timedelta(days=lookback_days)
     query = urllib.parse.urlencode(
         {

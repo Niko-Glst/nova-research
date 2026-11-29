@@ -1,0 +1,10 @@
+title: MP forward P/E median from two peers, not said
+origin: reconstructed
+source: >
+  Run of 2026-11-25, reports/archive/MP_2026-11-25_1654.html: "Trades at 12.6x the
+  peer median forward P/E" with six peers listed, of which only ALB and IPX had a
+  forward P/E. override.py removes it from the other four in a 2026-11-28 capture.
+base: MP
+criteria:
+  peer_count: {expected: PASS, metric: forward_pe}
+  verdict_change: {expected: PASS}

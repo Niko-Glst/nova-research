@@ -119,6 +119,16 @@ def get_sec_user_agent() -> str:
     return _require_env(str(load_scoring_config()["flows"]["sec"]["user_agent_env"]))
 
 
+def load_pipeline_config() -> dict:
+    """Load config/pipeline.yaml: exchange calendars and the once-per-day rule."""
+    path = ROOT_DIR / "config" / "pipeline.yaml"
+    with path.open("r", encoding="utf-8") as fh:
+        data = yaml.safe_load(fh)
+    if not isinstance(data, dict):
+        raise TypeError(f"{path} must parse to a mapping, got {type(data).__name__}.")
+    return data
+
+
 def get_rate_limits() -> dict[str, float]:
     """Return the rate-limit defaults from the allowlist, with safe fallbacks."""
     limits = load_allowed_sources().get("rate_limits") or {}

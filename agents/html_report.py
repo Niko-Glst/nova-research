@@ -15,6 +15,7 @@ from __future__ import annotations
 import html
 from dataclasses import dataclass
 
+from agents.fa_analyst import _PERCENT_METRICS
 from agents import breadth_analyst, currency, implied_move, position_strategy, track_record
 from agents.charts import (
     breadth_ratio_chart,
@@ -113,6 +114,8 @@ class _Bar:
     favourable: bool
     own: float
     median: float
+    peers: int = 0
+    judged: bool = True  # enough peers to call it favourable or not
 
 
 def _esc(text: object) -> str:
@@ -143,6 +146,8 @@ def _peer_bars(report: ResearchReport) -> list[_Bar]:
         bars.append(
             _Bar(
                 label=_METRIC_LABELS.get(metric, metric.replace("_", " ")),
+                peers=peers.count(metric),
+                judged=peers.judged(metric) is not None,
                 ratio=ratio,
                 favourable=favourable,
                 own=own,
@@ -188,12 +193,12 @@ def _peer_chart_svg(bars: list[_Bar]) -> str:
         deviation = max(-max_deviation, min(max_deviation, bar.ratio - 1.0))
         width = abs(deviation) / max_deviation * half
         x = centre if deviation >= 0 else centre - width
-        tone = "good" if bar.favourable else "bad"
+        tone = ("good" if bar.favourable else "bad") if bar.judged else "unjudged"
         clipped = abs(bar.ratio - 1.0) > max_deviation
 
         parts.append(
             f'<text x="{label_width - 10}" y="{y + 15}" class="bar-label" '
-            f'text-anchor="end">{_esc(bar.label)}</text>'
+            f'text-anchor="end">{_esc(bar.label)} (n={bar.peers})</text>'
         )
         parts.append(
             f'<rect x="{x:.1f}" y="{y + 4}" width="{max(width, 1.5):.1f}" height="16" '
@@ -349,12 +354,23 @@ def _peer_section(report: ResearchReport) -> str:
 
     bars = _peer_bars(report)
     rows = "".join(
-        f"<tr><td>{_esc(bar.label)}</td>"
+        f"<tr><td>{_esc(bar.label)} (n={bar.peers})</td>"
         f'<td class="num">{bar.own:.2f}</td>'
         f'<td class="num">{bar.median:.2f}</td>'
-        f'<td class="num {"good" if bar.favourable else "bad"}">{bar.ratio:.2f}x</td></tr>'
+        f'<td class="num {("good" if bar.favourable else "bad") if bar.judged else ""}">'
+        f'{bar.ratio:.2f}x</td></tr>'
         for bar in bars
     )
+    # No ratio between values that are not both positive: show the two values.
+    for name, med in sorted(peers.peer_medians.items()):
+        own = peers.symbol_metrics.get(name)
+        if own is None or name in peers.relative:
+            continue
+        shape = ".1%" if name in _PERCENT_METRICS else ".2f"
+        label = _METRIC_LABELS.get(name, name.replace("_", " "))
+        rows += (f"<tr><td>{_esc(label)} (n={peers.count(name)})</td>"
+                 f'<td class="num">{own:{shape}}</td><td class="num">{med:{shape}}</td>'
+                 f'<td class="num">&ndash;</td></tr>')
 
     scope = "chosen" if peers.is_custom else "sector" if peers.is_sector_fallback else "niche"
     fallback_note = (
@@ -369,9 +385,11 @@ def _peer_section(report: ResearchReport) -> str:
       <h2>Peer comparison: {_esc(peers.niche)}</h2>
       <p class="muted-text">{len(peers.peers_used)} {scope} peers:
          {_esc(", ".join(peers.peers_used))}. Each bar is this company's value
-         divided by the peer median. Green marks the favourable direction, which
+         divided by the peer median; n is how many peers that median rests on.
+         Grey bars rest on too few to judge. Green marks the favourable direction, which
          inverts by metric type: lower is favourable for a valuation multiple,
-         higher for a margin. Negative multiples are excluded from both sides.</p>
+         higher for a margin. Negative multiples are excluded from both sides. A value that is not
+         positive gets no ratio; both values are shown instead.</p>
       {fallback_note}
       {_peer_chart_svg(bars)}
       <table>
@@ -650,6 +668,12 @@ def _insider_section(report: ResearchReport) -> str:
         return ""
 
     tone = _tone(_SIGNAL_TONE, insider.signal)
+    if insider.signal == "unknown":
+        return f"""
+    <section class="card">
+      <h2>Insider activity <span class="pill {tone}">UNKNOWN</span></h2>
+      <p>{_esc(insider.notes)}</p>
+    </section>"""
     reasons = "".join(f"<li>{_esc(r)}</li>" for r in insider.reasons)
 
     stats = "".join(
@@ -1310,6 +1334,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .bar-value { font-size: 11px; font-variant-numeric: tabular-nums; }
 .bar.good { fill: var(--good); }
 .bar.bad { fill: var(--bad); }
+.bar.unjudged { fill: #9aa0a6; }
 .bar.warn { fill: #d09000; }
 footer { color: var(--muted); font-size: 12px; text-align: center; margin-top: 26px; }
 .brand { font-size: 10px; font-weight: 700; letter-spacing: 2.2px;

@@ -193,7 +193,9 @@ def main(argv: list[str] | None = None) -> int:
                   file=sys.stderr)
         else:
             try:  # build the point-in-time signal history; never fail the run over it
-                signal_snapshots.record(report)
+                if signal_snapshots.record(report) is None:
+                    print(f"{symbol}: not added to the track record (already recorded today).",
+                          file=sys.stderr)
             except Exception as exc:
                 print(f"{symbol}: signal snapshot not saved -- {type(exc).__name__}: {exc}",
                       file=sys.stderr)

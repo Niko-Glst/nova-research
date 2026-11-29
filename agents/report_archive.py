@@ -21,9 +21,11 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
+from common import run_mode
 from agents import html_report, signal_snapshots
 from agents.research_report import MODEL_VERSION as CURRENT_MODEL
 from common.files import atomic_write_text
+from common.locking import history_lock
 from config.settings import load_scoring_config
 
 ARCHIVE_DIR = "archive"
@@ -53,25 +55,31 @@ class ArchivedRun:
     rescored: float | None = None  # score under the current model, when rescorable
 
 
+def archive_path(directory: str | Path, symbol: str, now: datetime) -> Path:
+    """Where save_report keeps the dated copy of a run made at `now`."""
+    return Path(directory) / ARCHIVE_DIR / f"{symbol}_{now.strftime(_STAMP_FORMAT)}.html"
+
+
 def save_report(report, directory: str | Path = "reports", now: datetime | None = None) -> Path:
     """Write the latest copy and a dated archive copy, then rebuild the index.
 
     Returns the path of the latest copy (`<SYMBOL>.html`).
     """
+    run_mode.refuse_in_replay("report_archive.save_report")
     now = now or datetime.now()
     out_dir = Path(directory)
     archive_dir = out_dir / ARCHIVE_DIR
-    archive_dir.mkdir(parents=True, exist_ok=True)
+    with history_lock():
+        archive_dir.mkdir(parents=True, exist_ok=True)
 
-    document = html_report.render_report(report, now.strftime("%Y-%m-%d %H:%M"))
-    latest = out_dir / f"{report.symbol}.html"
-    # Atomic: the index reads verdicts back from these pages.
-    atomic_write_text(latest, document)
-    atomic_write_text(archive_dir / f"{report.symbol}_{now.strftime(_STAMP_FORMAT)}.html",
-                      document)
+        document = html_report.render_report(report, now.strftime("%Y-%m-%d %H:%M"))
+        latest = out_dir / f"{report.symbol}.html"
+        # Atomic: the index reads verdicts back from these pages.
+        atomic_write_text(latest, document)
+        atomic_write_text(archive_path(out_dir, report.symbol, now), document)
 
-    write_index(out_dir)
-    return latest
+        write_index(out_dir)
+        return latest
 
 
 def _read_run(path: Path) -> ArchivedRun | None:
@@ -226,6 +234,7 @@ def render_index(directory: str | Path = "reports") -> str:
 
 
 def write_index(directory: str | Path = "reports") -> Path:
+    run_mode.refuse_in_replay("report_archive.write_index")
     path = Path(directory) / INDEX_FILE
     atomic_write_text(path, render_index(directory))
     return path

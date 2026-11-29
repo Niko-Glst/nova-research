@@ -38,6 +38,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from common import run_mode
 from agents import flow_analyst as fl
 from agents import sec_edgar, snapshot_store
 from agents import volatility as vol
@@ -309,6 +310,7 @@ def market_table(panel: pd.DataFrame, benchmark: pd.Series) -> pd.DataFrame:
 
 def write_outputs(ic_rows: list[IcRow], market: pd.DataFrame, meta: dict,
                   csv_path: Path = OUTPUT_CSV, html_path: Path = OUTPUT_HTML) -> tuple[Path, Path]:
+    run_mode.refuse_in_replay("flow_history.write_outputs")
     from agents.html_report import _STYLE
 
     table = pd.DataFrame([r.__dict__ for r in ic_rows])

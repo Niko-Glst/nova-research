@@ -139,6 +139,9 @@ def chart_css() -> str:
 .c-dot {{ fill-opacity: 0.45; }}
 .c-noise {{ fill: var(--noise); }}
 .c-threshold {{ stroke: var(--ink-muted); stroke-width: 1; stroke-dasharray: 4 3; }}
+.c-band {{ fill: var(--s1); fill-opacity: 0.16; stroke: none; }}
+.c-thin {{ fill: none; stroke-width: 1.1; stroke-linejoin: round; }}
+.c-mark {{ fill: var(--s2); fill-opacity: 0.9; }}
 .c-hover {{ fill: transparent; }}
 .c-hover:hover {{ fill: var(--ink-grid); fill-opacity: 0.5; }}
 .heat-cell:hover {{ stroke: var(--ink); stroke-width: 1.5; }}
@@ -163,9 +166,12 @@ def heatmap(
     n = len(names)
     label_space = 46 if show_labels else 4
     size = label_space + n * cell
+    # Wide enough for the title, and never drawn at more than 2.5x: a small
+    # universe would otherwise fill the column with three giant cells.
+    view_w = max(size + 4, label_space + int(6.2 * len(title)))
     parts = [
-        f'<svg viewBox="0 0 {size + 4} {size + 22}" class="heatmap" role="img" '
-        f'aria-label="{_esc(title)}">',
+        f'<svg viewBox="0 0 {view_w} {size + 22}" class="heatmap" role="img" '
+        f'style="max-width: {2.5 * view_w:.0f}px" aria-label="{_esc(title)}">',
         f'<text x="{label_space}" y="12" class="c-label-strong">{_esc(title)}</text>',
     ]
     top = 18 + label_space
@@ -271,7 +277,7 @@ def rolling_lines(series: pd.DataFrame, title: str, y_range=(-1.0, 1.0)) -> str:
     if series.empty:
         return ""
     width, height = 640, 240
-    left, right, top, bottom = 34, 96, 14, 26
+    left, right, top, bottom = 34, 112, 14, 26
     plot_w, plot_h = width - left - right, height - top - bottom
     start, end = series.index.min(), series.index.max()
     span = max((end - start).days, 1)
@@ -333,6 +339,182 @@ def rolling_lines(series: pd.DataFrame, title: str, y_range=(-1.0, 1.0)) -> str:
             f'<rect x="{x(a):.1f}" y="{top}" width="{max(x(b) - x(a), 1):.1f}" '
             f'height="{plot_h}" class="c-hover"><title>{b.date()}: {_esc(values)}</title></rect>'
         )
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+def _nice_ticks(lo: float, hi: float, count: int = 4) -> list[float]:
+    span = hi - lo
+    if not math.isfinite(span) or span <= 0:
+        return [lo]
+    raw = span / count
+    mag = 10 ** math.floor(math.log10(raw))
+    step = min((m * mag for m in (1, 2, 2.5, 5, 10) if m * mag >= raw), default=raw)
+    first = math.ceil(lo / step) * step
+    return [first + i * step for i in range(int((hi - first) / step) + 1)]
+
+
+def _thin(s: pd.Series, points: int, keep_extremes: bool) -> pd.Series:
+    """At most `points` values; with keep_extremes the largest move of each bucket survives."""
+    if len(s) <= points:
+        return s
+    step = int(math.ceil(len(s) / points))
+    if not keep_extremes:
+        return s.iloc[::step]
+    groups = np.arange(len(s)) // step
+    idx = s.abs().groupby(groups).idxmax()
+    return s.loc[idx.to_numpy()]
+
+
+def line_chart(
+    series: pd.DataFrame,
+    title: str,
+    *,
+    y_range: tuple[float, float] | None = None,
+    log: bool = False,
+    band: tuple[pd.Series, pd.Series] | None = None,
+    reference: tuple[float, str] | None = None,
+    markers: pd.Series | None = None,
+    fmt: str = "{:+.2f}",
+    height: int = 200,
+    thin_lines: bool = False,
+    keep_extremes: bool = False,
+    zero_line: bool = False,
+    width: int = 640,
+) -> str:
+    """General time-series panel: up to three lines, an optional band around the
+    first, a dashed reference value, marked points and a log scale.
+
+    Every line is direct-labelled with its last value and the panel has quarterly
+    hover bands, like rolling_lines. Use a smaller `width` for panels that sit
+    side by side, so their text is not shrunk below reading size.
+    """
+    series = series.dropna(how="all")
+    if series.empty:
+        return ""
+    end_labels = [f"{c} {fmt.format(float(series[c].dropna().iloc[-1]))}"
+                  for c in series.columns[:3] if not series[c].dropna().empty]
+    if reference is not None:
+        end_labels.append(str(reference[1]))
+    left, top, bottom = 46, 18, 24
+    right = max(70, int(6.4 * max((len(t) for t in end_labels), default=8)) + 12)
+    plot_w, plot_h = width - left - right, height - top - bottom
+    start, end = series.index.min(), series.index.max()
+    span = max((end - start).days, 1)
+
+    def tr(v):
+        return np.log10(v) if log else v
+
+    values = [series.to_numpy(dtype=float).ravel()]
+    if band is not None:
+        values += [band[0].to_numpy(dtype=float), band[1].to_numpy(dtype=float)]
+    if reference is not None:
+        values.append(np.array([reference[0]]))
+    if markers is not None and not markers.empty:
+        values.append(markers.to_numpy(dtype=float))
+    flat = np.concatenate(values)
+    flat = flat[np.isfinite(flat) & ((flat > 0) if log else True)]
+    if flat.size == 0:
+        return ""
+    if y_range is not None:
+        lo, hi = tr(y_range[0]), tr(y_range[1])
+    else:
+        lo, hi = float(np.min(tr(flat))), float(np.max(tr(flat)))
+        pad = (hi - lo) * 0.06 or abs(hi) * 0.1 or 1.0
+        lo, hi = lo - pad, hi + pad
+
+    def x(ts) -> float:
+        return left + (ts - start).days / span * plot_w
+
+    def y(v) -> float:
+        t = tr(v) if not (log and v <= 0) else lo
+        return top + (hi - min(max(t, lo), hi)) / (hi - lo) * plot_h
+
+    parts = [f'<svg viewBox="0 0 {width} {height}" class="lines" role="img" '
+             f'aria-label="{_esc(title)}">',
+             f'<text x="{left}" y="11" class="c-label-strong">{_esc(title)}</text>']
+    if log:
+        ticks = [10 ** k for k in range(math.floor(lo), math.ceil(hi) + 1)]
+        ticks += [m * 10 ** k for k in range(math.floor(lo), math.ceil(hi) + 1) for m in (2, 5)]
+        ticks = sorted(t for t in ticks if lo <= math.log10(t) <= hi)
+        if len(ticks) > 6:
+            ticks = [t for t in ticks if math.log10(t).is_integer()] or ticks[:: len(ticks) // 5]
+    else:
+        ticks = _nice_ticks(lo, hi)
+    for v in ticks:
+        parts.append(f'<line x1="{left}" y1="{y(v):.1f}" x2="{left + plot_w}" y2="{y(v):.1f}" '
+                     f'class="c-grid"/>')
+        label = f"{v:,.0f}" if log or abs(v) >= 100 else f"{v:g}"
+        parts.append(f'<text x="{left - 4}" y="{y(v) + 3:.1f}" class="c-label" '
+                     f'text-anchor="end">{_esc(label)}</text>')
+    if zero_line and lo < 0 < hi:
+        parts.append(f'<line x1="{left}" y1="{y(0):.1f}" x2="{left + plot_w}" y2="{y(0):.1f}" '
+                     f'class="c-zero"/>')
+    years = range(start.year + 1, end.year + 1)
+    step = 1 if len(years) <= 8 else (2 if len(years) <= 16 else 4)
+    for year in years:
+        if year % step:
+            continue
+        ts = pd.Timestamp(year=year, month=1, day=1)
+        parts.append(f'<text x="{x(ts):.1f}" y="{height - 7}" class="c-label" '
+                     f'text-anchor="middle">{year}</text>')
+
+    if band is not None:
+        lower, upper = band[0].dropna(), band[1].dropna()
+        lower, upper = _thin(lower, 500, False), _thin(upper, 500, False)
+        if not lower.empty:
+            top_pts = " ".join(f"{x(t):.1f},{y(v):.1f}" for t, v in upper.items())
+            low_pts = " ".join(f"{x(t):.1f},{y(v):.1f}" for t, v in reversed(list(lower.items())))
+            parts.append(f'<polygon points="{top_pts} {low_pts}" class="c-band"/>')
+    if reference is not None and math.isfinite(reference[0]):
+        ry = y(reference[0])
+        parts.append(f'<line x1="{left}" y1="{ry:.1f}" x2="{left + plot_w}" y2="{ry:.1f}" '
+                     f'class="c-threshold"/>')
+        parts.append(f'<text x="{left + plot_w + 6}" y="{ry + 3:.1f}" class="c-label">'
+                     f'{_esc(reference[1])}</text>')
+
+    labels_y: list[float] = [y(reference[0])] if reference is not None else []
+    line_class = "c-thin" if thin_lines else "c-line"
+    for i, column in enumerate(series.columns[:3]):
+        s = series[column].dropna()
+        if log:
+            s = s[s > 0]
+        if s.empty:
+            continue
+        s = _thin(s, 900, keep_extremes)
+        points = " ".join(f"{x(ts):.1f},{y(v):.1f}" for ts, v in s.items())
+        parts.append(f'<polyline points="{points}" class="{line_class} c-s{i + 1}"/>')
+        last = float(series[column].dropna().iloc[-1])
+        ly = y(last)
+        # Step away from every label already placed (the reference included),
+        # downwards first, then upwards if the bottom of the panel is reached.
+        direction = 1
+        for _ in range(40):
+            if not any(abs(ly - prev) < 11 for prev in labels_y):
+                break
+            ly += 11 * direction
+            if ly > top + plot_h + 6:
+                direction, ly = -1, y(last)
+        labels_y.append(ly)
+        parts.append(f'<text x="{left + plot_w + 6}" y="{ly + 3.5:.1f}" class="c-label-strong">'
+                     f'{_esc(column)} {_esc(fmt.format(last))}</text>')
+    if markers is not None:
+        for ts, v in markers.dropna().items():
+            if start <= ts <= end:
+                parts.append(f'<circle cx="{x(ts):.1f}" cy="{y(float(v)):.1f}" r="2.6" '
+                             f'class="c-mark"><title>{ts.date()}: {_esc(fmt.format(float(v)))}'
+                             f'</title></circle>')
+
+    edges = pd.date_range(start, end, freq="QS")
+    edges = edges.insert(0, start).append(pd.DatetimeIndex([end])).unique()
+    for a, b in zip(edges[:-1], edges[1:]):
+        window = series.loc[a:b]
+        if window.empty:
+            continue
+        vals = ", ".join(f"{c} {fmt.format(window[c].dropna().iloc[-1])}"
+                         for c in series.columns[:3] if not window[c].dropna().empty)
+        parts.append(f'<rect x="{x(a):.1f}" y="{top}" width="{max(x(b) - x(a), 1):.1f}" '
+                     f'height="{plot_h}" class="c-hover"><title>{b.date()}: {_esc(vals)}</title></rect>')
     parts.append("</svg>")
     return "".join(parts)
 

@@ -12,11 +12,14 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 
 import pandas as pd
 import yfinance as yf
 
+from common import clock
 from common.rate_limit import get_limiter
+from config.settings import load_scoring_config
 
 # Indicator windows. Conventional defaults; changing them changes every
 # downstream signal, so they live here rather than being scattered inline.
@@ -174,6 +177,40 @@ def _macd(close: pd.Series) -> tuple[pd.Series, pd.Series]:
     macd_line = ema_fast - ema_slow
     signal_line = macd_line.ewm(span=MACD_SIGNAL, adjust=False).mean()
     return macd_line, signal_line
+
+
+def session_still_open(price_history: pd.DataFrame, now: datetime) -> bool:
+    """Whether the last daily bar is today's and the market has not closed yet.
+
+    Knows regular closing times only: a shortened session counts as open until
+    the regular close, and its finished bar as a full day afterwards.
+    """
+    zone = getattr(price_history.index, "tz", None)
+    if zone is None or price_history.empty:
+        return False
+    local = now.astimezone(zone)
+    if price_history.index[-1].date() != local.date():
+        return False
+    closes = load_scoring_config()["market_close"]
+    return local.strftime("%H:%M") < closes.get(str(zone), closes["default"])
+
+
+def last_full_volume(price_history: pd.DataFrame, indicators: dict[str, float]) -> str:
+    """Replace the volume figures by those of the last finished day, in place.
+
+    Returns the sentence that says so.
+    """
+    finished = price_history.iloc[:-1]
+    names = ("volume", f"volume_avg_{VOLUME_PERIOD}", "volume_ratio")
+    earlier = compute_indicators(finished) if not finished.empty else {}
+    for name in names:
+        indicators.pop(name, None)
+        if name in earlier:
+            indicators[name] = earlier[name]
+    if finished.empty:
+        return "Today's session is still open: no finished day to read volume from."
+    return (f"Today's session is still open: volume figures are from "
+            f"{finished.index[-1].date()}, the last full day.")
 
 
 def compute_indicators(price_history: pd.DataFrame) -> dict[str, float]:
@@ -365,7 +402,12 @@ def analyze(symbol: str, period: str = "1y") -> TechnicalRead:
     symbol = symbol.strip().upper()
     price_history = fetch_price_history(symbol, period=period)
     indicators = compute_indicators(price_history)
+    partial_note = None
+    if session_still_open(price_history, clock.now(timezone.utc)):
+        partial_note = last_full_volume(price_history, indicators)
     signal, reasons = _classify(indicators)
+    if partial_note:
+        reasons.append(partial_note)
 
     days = len(price_history)
     notes = (

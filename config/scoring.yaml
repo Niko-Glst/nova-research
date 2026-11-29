@@ -17,7 +17,37 @@
 #   4.0.0  2026-11-02, a currency fix that can move scores where a stock trades
 #          and reports in different currencies: price/sales and price/book in one
 #          currency, and the mega-cap test in dollars. USD/USD stocks are unchanged.
-model_version: "4.0.0"
+#   5.0.0  2026-11-28, owner, after the P1b evals; can move scores: company
+#          buybacks and own-name trades no longer count as insider trades; a
+#          peer median of fewer than peer_comparison.min_peers values is not
+#          judged; a peer ratio only between two positive values. Also: no
+#          insider rows shows as unknown, and share class leaves search terms.
+#          Volume of a still-open session is not read; the last full day is.
+model_version: "5.0.0"
+
+# Regular closing time per exchange time zone. Before it, today's daily bar is
+# unfinished and volume is read from the last full day (owner 2026-11-28).
+market_close:
+  America/New_York: "16:00"
+  America/Toronto: "16:00"
+  Europe/London: "16:30"
+  Europe/Amsterdam: "17:30"
+  Europe/Brussels: "17:30"
+  Europe/Paris: "17:30"
+  Europe/Berlin: "17:30"
+  Europe/Madrid: "17:30"
+  Europe/Rome: "17:30"
+  Europe/Zurich: "17:30"
+  Europe/Stockholm: "17:30"
+  Europe/Copenhagen: "17:00"
+  Europe/Oslo: "16:20"
+  Europe/Helsinki: "18:30"
+  Asia/Tokyo: "15:30"
+  Asia/Hong_Kong: "16:00"
+  default: "23:59"  # unknown exchange: today's bar counts as unfinished
+
+peer_comparison:
+  min_peers: 3  # per metric: values behind the median (owner 2026-11-28)
 
 # Layout of the snapshot store. 1 = the wide CSV (data/snapshots/signals.csv);
 # 2 = long format, parquet parts under data/snapshots/long/.

@@ -2,17 +2,111 @@
 
 An equity research pipeline that turns a ticker into a probabilistic assessment:
 six independent analysts, a falsifiable investment thesis, and a distribution of
-outcomes rather than a price target.
+outcomes rather than a price target. A weekly run applies it to a portfolio:
+data checks, research per holding, performance against a benchmark and a test of
+allocation rules.
 
 It is a **research tool, not financial advice**, and it places no orders. That
 constraint is enforced in code, not just stated — see [Guardrails](#guardrails).
 
 ```powershell
-python serve.py              # web UI at localhost:8000
-python research.py NVDA --html --simulate    # or straight from the CLI
+python serve.py                              # web UI at localhost:8000
+python research.py NVDA --html --simulate    # one stock, from the CLI
+python pipeline.py --portfolio-only          # a portfolio: performance and tests
 ```
 
-<sub>Python 3.12 · ~22,400 lines · 881 tests · 8 runtime dependencies</sub>
+<sub>Python 3.12 · 1,087 tests · output graded by replayable evals</sub>
+
+## How the repository fits together
+
+```
+ Yahoo, SEC EDGAR, news, ECB, FRED           (allowlisted in config/)
+                 |
+                 v
+ agents/        six analysts -> score, thesis, SWOT -> one report per stock
+                 |                                          |
+                 |                      reports/ and the signal history
+                 v                      (one snapshot per symbol per day)
+ portfolio/     pipeline.py: data check -> performance and M2 ->
+                 allocation test -> research per holding -> runs/DATE/
+                 |
+ common/        record and replay of every source, history lock, atomic files
+ evals/         replays past failures and grades the report PASS or FAIL
+```
+
+| Part | Start it with | What it gives |
+|---|---|---|
+| Stock research | `research.py`, `serve.py` | A report per ticker with score, thesis and risks |
+| Portfolio pipeline | `pipeline.py` | One folder per run: value, M2, correlations, allocation test, reports |
+| Correlation study | `correlation.py` | Correlation and covariance reports |
+| Signal weights | `optimize.py` | Walk-forward test of the weights |
+| History | `history.py` | Rescoring, backtests, settled verdicts |
+| Capture and replay | `capture.py` | The raw inputs of a report, replayable offline |
+| Evals | `python -m evals.run` | Graded output; captures are local, so a fresh clone skips them |
+
+---
+
+## The weekly pipeline
+
+The contract is [docs/PIPELINE.md](docs/PIPELINE.md). Each stage either has what
+it needs or stops with the reason; it never fills in a guess.
+
+| Stage | Status | Content |
+|---|---|---|
+| 3a Book, data check, research | built | Fresh prices and FX, research per holding, thesis exit levels |
+| 3b Portfolio | built | Weekly values from the broker statement, M2 against `IWDE.AS`, correlations |
+| 3c Allocation rules | built | Walk-forward against the index and equal weight, deflated Sharpe ratio |
+| 3d Factor decomposition | planned | Kenneth French developed-market factors |
+| 3e Desk note | planned | HTML to PDF |
+
+```powershell
+python pipeline.py --portfolio-only   # data check, performance, tests; writes no history
+python pipeline.py --dry-run          # data check and research; writes no history
+python pipeline.py                    # everything, with reports and snapshots
+```
+
+### Use your own portfolio
+
+The repository holds no portfolio. Load yours from a DEGIRO account statement
+(Account → Account statement → all dates → CSV, in Dutch):
+
+```powershell
+python import_statement.py Account.csv
+python pipeline.py --portfolio-only
+```
+
+The import copies the statement under `data/book/`, finds a Yahoo listing for
+each ISIN (this sends the ISINs to Yahoo), checks it against your own trades and
+writes the two config files. It never overwrites them. A listing it cannot
+verify is left for you to fill in. Other brokers are not supported yet.
+
+**Your own data stays on your machine.** The pipeline reads three files that are
+gitignored and never committed:
+
+- `config/nova_book.yaml`: positions, cash and thesis;
+- `config/nova_instruments.yaml`: ISIN to Yahoo listing;
+- the broker statement under `data/book/` (DEGIRO account statement, Dutch CSV).
+
+```yaml
+# config/nova_book.yaml (example values)
+as_of: 2026-01-30
+source: data/book/exports/statement.csv
+cash: {EUR: 100.0}
+positions:
+  - symbol: AAPL
+    symbol_verified: true
+    type: stock          # stock or etf
+    quantity: 10
+    currency: USD
+    entry_date: 2026-01-05
+    average_price: 200.0
+    thesis: {catalysts: ..., proves_it_wrong: ..., exit_levels: {below: 150}}
+
+# config/nova_instruments.yaml
+US0378331005: {symbol: AAPL, currency: USD}
+```
+
+Runs are written to `runs/` and reports to `reports/`, both gitignored.
 
 ---
 
@@ -368,12 +462,29 @@ backtests/
   market_data.py        cached OHLCV and earnings history
   signals.py, signal_weights.py, walk_forward.py   weights fitted and tested out of sample
 correlations/           correlation and covariance estimation, regimes, walk-forward
+portfolio/
+  book.py               the private book, validated
+  datacheck.py          fresh prices and FX per exchange calendar
+  degiro.py             broker statement into trades and cash
+  importer.py           your statement into the private book (import_statement.py)
+  performance.py        weekly values, returns, M2, listing checks
+  allocation.py         allocation rules walked forward
+  thesis_check.py       exit levels against the last close
+  stage.py, run.py      the stages and the order of a run
+  run_index.py          index.html of a run
+  ecb.py                the risk-free rate
+evals/                  cases, graders and the runner
 common/
+  locking.py            one lock for every writer of history
+  replay.py, run_mode.py, clock.py   capture and replay of sources
   rate_limit.py         shared per-provider limiters
   files.py              atomic file writes for caches and reports
   console.py            console output that survives unprintable characters
 config/settings.py      credentials and allowlist loading
 config/scoring.yaml     model version, leg weights, every flows and breadth threshold
+config/pipeline.yaml    exchange calendars, allocation settings, once-per-day rule
+pipeline.py             the weekly pipeline
+capture.py              record and replay a report's inputs
 serve.py                local web UI, stdlib http.server + SSE
 research.py             command-line entry point
 history.py              rescore, backfill and backtests of the scoring model

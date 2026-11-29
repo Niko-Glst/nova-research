@@ -285,4 +285,41 @@ def build_findings(analysis: CorrelationAnalysis) -> tuple[Finding, ...]:
             + ". For these pairs the weekly figure is the better guide.",
             "neutral",
         ))
+
+    # 9. Over time: is the correlation constant, and do the last months differ?
+    findings += _timeseries_findings(analysis)
     return tuple(findings)
+
+
+def _timeseries_findings(analysis: CorrelationAnalysis) -> list[Finding]:
+    ts = analysis.timeseries
+    if ts is None:
+        return []
+    out: list[Finding] = []
+    tested = [c for c in ts.constancy if np.isfinite(c.p_value)]
+    if tested:
+        moved = sorted((c for c in tested if c.rejected), key=lambda c: c.p_adjusted)
+        text = (f"{len(moved)} of {len(tested)} pairs fail the test of a constant correlation "
+                f"(Wied, Kramer & Dehling 2012, on volatility-adjusted daily returns, "
+                f"Benjamini-Hochberg at 5%).")
+        if moved:
+            text += " Strongest: " + _pairs(
+                moved[:TOP], lambda c: f"{c.asset_a}-{c.asset_b}"
+                + (f" (largest gap around {c.largest_gap.date()})" if c.largest_gap is not None
+                   else "")) + ". A full-sample correlation averages over these changes."
+        out.append(Finding("Correlations change over time" if moved
+                           else "No evidence that correlations changed", text,
+                           "risk" if moved else "good"))
+    shifted = sorted((r for r in ts.recent if r.rejected), key=lambda r: r.p_adjusted)
+    if shifted:
+        months = round(shifted[0].window / 21)
+        out.append(Finding(
+            f"The last {months} months differ from the years before",
+            f"{len(shifted)} of {len(ts.recent)} pairs have a recent correlation significantly "
+            f"different from their earlier history (Fisher z with Bartlett's effective sample "
+            f"size, Benjamini-Hochberg at 5%): "
+            + _pairs(shifted[:TOP], lambda r: f"{r.asset_a}-{r.asset_b} {r.recent:+.2f} recently, "
+                     f"{r.earlier:+.2f} before") + ".",
+            "risk",
+        ))
+    return out

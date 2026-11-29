@@ -24,10 +24,11 @@ source should degrade the read, not break the pipeline.
 from __future__ import annotations
 
 import re
-import time
 from dataclasses import dataclass, field
 
+from common import clock
 from agents import news_signal, news_sources
+from common.company_name import plain_company_name
 from common.rate_limit import get_limiter
 from config.settings import get_reddit_credentials, load_allowed_sources
 
@@ -172,25 +173,6 @@ def score_sentiment(mentions: list[dict]) -> float:
     return max(-1.0, min(1.0, weighted_total / weight_total))
 
 
-# Legal-form suffixes stripped from a company name before searching Reddit:
-# nobody writes "Schneider Electric S.E." in a post title.
-_LEGAL_SUFFIX = re.compile(
-    r"[\s,]+(s\.?e|s\.?a|a\.?g|aktiengesellschaft|plc|n\.?v|ltd|limited|inc|corp|"
-    r"corporation|co|company|holdings?|group)\.?$",
-    re.IGNORECASE,
-)
-
-
-def plain_company_name(company_name: str) -> str:
-    """The name without legal suffixes: 'BE Semiconductor Industries N.V.' -> '... Industries'."""
-    name = company_name.strip()
-    while True:
-        stripped = _LEGAL_SUFFIX.sub("", name).strip()
-        if stripped == name or not stripped:
-            return name
-        name = stripped
-
-
 def reddit_search_query(symbol: str, company_name: str = "") -> str:
     """The Reddit search string for a symbol.
 
@@ -274,7 +256,7 @@ def fetch_reddit_mentions(
 
 def _reddit_headlines(mentions: list[dict]) -> list[news_signal.Headline]:
     """Each Reddit post as a scored, linked source line, newest first."""
-    now = time.time()
+    now = clock.timestamp()
     out = []
     for mention in mentions:
         created = mention.get("created_utc")

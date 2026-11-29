@@ -264,6 +264,7 @@ class TestWalkForward:
 
 class TestSnapshots:
     def test_append_only_with_one_header(self, tmp_path):
+        from datetime import datetime, timezone
         from types import SimpleNamespace
 
         from agents import signal_snapshots
@@ -273,8 +274,8 @@ class TestSnapshots:
                                  insider=SimpleNamespace(signal="bearish", buy_count=0,
                                                          sell_count=16, net_value=-1.8e8))
         path = tmp_path / "signals.csv"
-        signal_snapshots.record(report, path)
-        signal_snapshots.record(report, path)
+        for day in (20, 21):  # one snapshot per symbol per day
+            signal_snapshots.record(report, path, datetime(2026, 10, day, 12, tzinfo=timezone.utc))
         lines = path.read_text(encoding="utf-8").splitlines()
         assert len(lines) == 3 and lines[0].startswith("recorded_at,symbol")
         frame = pd.read_csv(path)

@@ -1,0 +1,65 @@
+# Settings of pipeline.py and the once-per-day snapshot rule. Not part of the
+# scoring model (config/scoring.yaml), so a change here needs no model bump.
+
+# The calendar day of the once-per-day snapshot rule.
+dedupe_timezone: Europe/Amsterdam
+
+# More than this many finished sessions without a price is stale: the run stops.
+max_missed_sessions: 1
+
+# A larger one-day move is listed as a warning.
+large_move: 0.15
+
+# A book older than this many days is flagged in the run.
+book_max_age_days: 7
+
+# The benchmark of docs/PIPELINE.md section 2.
+benchmark:
+  symbol: IWDE.AS
+  currency: EUR
+
+# Stage 3c. Changing the window, the rebalance, the cost or a rule and running
+# again is another variant tried: raise trials_declared and never lower it.
+allocation:
+  trials_declared: 4
+  estimation_weeks: 104
+  min_out_of_sample_weeks: 52
+  min_holdings: 5
+  cost_bps: 10               # of the value traded
+  min_weekly_volatility: 0.005
+  min_deflated_sharpe: 0.95  # below this no weight is shown
+  history_years: 10
+
+# Per Yahoo suffix ("" is a US listing): local closing time and full-day
+# holidays. Entered from the exchanges' published calendars; check each year.
+exchanges:
+  "":
+    timezone: America/New_York
+    close: "16:00"
+    holidays: [2026-01-01, 2026-01-19, 2026-02-16, 2026-04-03, 2026-05-25,
+               2026-06-19, 2026-07-03, 2026-09-07, 2026-11-26, 2026-12-25,
+               2027-01-01, 2027-01-18, 2027-02-15, 2027-03-26, 2027-05-31,
+               2027-06-18, 2027-07-05, 2027-09-06, 2027-11-25, 2027-12-24]
+  ".AS":
+    timezone: Europe/Amsterdam
+    close: "17:30"
+    holidays: [2026-01-01, 2026-04-03, 2026-04-06, 2026-05-01, 2026-12-25,
+               2027-01-01, 2027-03-26, 2027-03-29]
+  ".DE":
+    timezone: Europe/Berlin
+    close: "17:30"
+    holidays: [2026-01-01, 2026-04-03, 2026-04-06, 2026-05-01, 2026-12-24,
+               2026-12-25, 2026-12-31, 2027-01-01, 2027-03-26, 2027-03-29,
+               2027-12-24, 2027-12-31]
+  ".L":
+    timezone: Europe/London
+    close: "16:30"
+    holidays: [2026-01-01, 2026-04-03, 2026-04-06, 2026-05-04, 2026-05-25,
+               2026-08-31, 2026-12-25, 2026-12-28, 2027-01-01, 2027-03-26,
+               2027-03-29, 2027-05-03, 2027-05-31, 2027-08-30, 2027-12-27,
+               2027-12-28]
+  # Exchange rates (weekdays; Yahoo daily bars).
+  "=X":
+    timezone: Europe/London
+    close: "22:00"
+    holidays: [2026-01-01, 2026-12-25, 2027-01-01]

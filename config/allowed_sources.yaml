@@ -62,6 +62,18 @@ fred:
     - DEXSZUS   # Swiss francs per US dollar
     - DEXUSUK   # US dollars per pound sterling
     - DEXHKUS   # Hong Kong dollars per US dollar
+    # Owner 2026-11-10: German government bonds are Nova's risk-free rate. OECD
+    # 10-year Bund yield, monthly average in % a year, published with a lag.
+    - IRLTLT01DEM156N
+
+# ECB yield curve (owner 2026-11-10): the competition's risk-free rate is the German
+# government yield matching its 9-month length. No exact German 9-month series was
+# found, so the owner chose the ECB's 9-month spot rate of AAA-rated euro-area
+# government bonds (Germany included), daily, Svensson fit, continuous compounding.
+ecb:
+  url: https://data-api.ecb.europa.eu/service/data/YC
+  series:
+    - B.U2.EUR.4F.G_N_A.SV_C_YM.SR_9M
 
 # SEC EDGAR (added 2026-10-22, owner's request): XBRL company facts for
 # point-in-time share counts and buyback/issuance cash flows of US filers. No

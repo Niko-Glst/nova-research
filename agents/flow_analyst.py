@@ -59,13 +59,14 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime, timezone
+from datetime import date, timezone
 from types import MappingProxyType
 
 import numpy as np
 import pandas as pd
 import yfinance as yf
 
+from common import clock
 from agents import currency, sec_edgar, volatility as vol
 from agents.risk_manager import TRADING_DAYS
 from agents.ta_analyst import fetch_price_history
@@ -665,7 +666,7 @@ def analyze(symbol: str, today: date | None = None) -> FlowRead:
     symbol = symbol.strip().upper()
     if not symbol:
         raise ValueError("symbol must be a non-empty string")
-    today = today or datetime.now(timezone.utc).date()
+    today = today or clock.now(timezone.utc).date()
     ticker = yf.Ticker(symbol)
     notes: list[str] = []
 

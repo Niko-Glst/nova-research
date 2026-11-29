@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from agents.fa_analyst import FundamentalRead
+from agents.fa_analyst import FundamentalRead, peers_label
 from agents.insider_analyst import InsiderRead
 from agents.sentiment_analyst import SentimentRead
 from agents.ta_analyst import TechnicalRead
@@ -167,15 +167,15 @@ def _external(
     # --- Valuation against the niche ---------------------------------------
     peers = fundamental.peer_comparison
     if peers is not None and peers.peers_used:
-        forward_rel = peers.relative.get("forward_pe")
-        growth_rel = peers.relative.get("revenue_growth")
-        margin_rel = peers.relative.get("profit_margin")
+        forward_rel = peers.judged("forward_pe")
+        growth_rel = peers.judged("revenue_growth")
+        margin_rel = peers.judged("profit_margin")
 
         if forward_rel is not None and forward_rel < 0.85:
             opportunities.append(
                 SwotItem(
                     f"Cheaper than {peers.niche} peers on forward earnings",
-                    "Forward P/E vs peer median",
+                    f"Forward P/E vs peer median ({peers_label(peers.count('forward_pe'))})",
                     f"{forward_rel:.2f}x",
                 )
             )
@@ -183,7 +183,7 @@ def _external(
             threats.append(
                 SwotItem(
                     f"Priced at a premium to {peers.niche} peers that results must justify",
-                    "Forward P/E vs peer median",
+                    f"Forward P/E vs peer median ({peers_label(peers.count('forward_pe'))})",
                     f"{forward_rel:.2f}x",
                 )
             )
@@ -192,7 +192,7 @@ def _external(
             opportunities.append(
                 SwotItem(
                     "Growing materially faster than the peer group",
-                    "Revenue growth vs peer median",
+                    f"Revenue growth vs peer median ({peers_label(peers.count('revenue_growth'))})",
                     f"{growth_rel:.2f}x",
                 )
             )
@@ -201,7 +201,7 @@ def _external(
             opportunities.append(
                 SwotItem(
                     "More profitable than the typical peer, supporting a premium",
-                    "Net margin vs peer median",
+                    f"Net margin vs peer median ({peers_label(peers.count('profit_margin'))})",
                     f"{margin_rel:.2f}x",
                 )
             )
@@ -209,7 +209,7 @@ def _external(
             threats.append(
                 SwotItem(
                     "Less profitable than the typical peer",
-                    "Net margin vs peer median",
+                    f"Net margin vs peer median ({peers_label(peers.count('profit_margin'))})",
                     f"{margin_rel:.2f}x",
                 )
             )

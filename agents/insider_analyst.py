@@ -22,6 +22,8 @@ from datetime import datetime, timedelta, timezone
 import pandas as pd
 import yfinance as yf
 
+from common import clock
+from common.company_name import same_company
 from common.rate_limit import get_limiter
 
 # Transaction categories. Only OPEN_MARKET_BUY and OPEN_MARKET_SELL feed the score.
@@ -30,6 +32,7 @@ SELL = "open_market_sell"
 GRANT = "grant"  # compensation: awards, vesting, RSU delivery
 OPTION = "option_exercise"  # exercising options, often followed by a sale
 OTHER = "other"
+COMPANY = "company_own"  # the company trading its own shares: not an insider's view
 
 # yfinance exposes the real nature of a transaction in its free-text `Text`
 # column; the `Transaction` column is frequently empty. These patterns read it.
@@ -42,6 +45,7 @@ _GRANT_PATTERNS = (
     r"\brsu\b",
 )
 _OPTION_PATTERNS = (r"\bexercise\b", r"\bconversion\b", r"\boption\b")
+_BUYBACK_PATTERN = r"\bbuy[\s-]?back\b"
 _BUY_PATTERNS = (r"\bpurchase\b", r"\bbuy\b", r"\bacquisition\b", r"\bbought\b")
 _SELL_PATTERNS = (r"\bsale\b", r"\bsell\b", r"\bsold\b", r"\bdisposition\b")
 
@@ -114,6 +118,8 @@ def classify_transaction(text: str, value: float) -> str:
     """
     lowered = (text or "").lower()
 
+    if re.search(_BUYBACK_PATTERN, lowered):
+        return COMPANY
     if _matches_any(lowered, _GRANT_PATTERNS):
         return GRANT
     if _matches_any(lowered, _OPTION_PATTERNS):
@@ -153,7 +159,8 @@ def fetch_insider_transactions(symbol: str) -> pd.DataFrame:
     return transactions
 
 
-def _parse_rows(frame: pd.DataFrame, cutoff: datetime) -> list[InsiderTransaction]:
+def _parse_rows(frame: pd.DataFrame, cutoff: datetime,
+                company_name: str = "") -> list[InsiderTransaction]:
     """Turn raw provider rows into classified transactions within the window."""
     parsed: list[InsiderTransaction] = []
 
@@ -184,6 +191,11 @@ def _parse_rows(frame: pd.DataFrame, cutoff: datetime) -> list[InsiderTransactio
         value = _number("Value")
         position = str(row.get("Position") or "")
 
+        category = classify_transaction(description, value)
+        # Rows without a description stay OTHER; only trades are reclassified.
+        if category in (BUY, SELL) and same_company(str(row.get("Insider") or ""), company_name):
+            category = COMPANY
+
         parsed.append(
             InsiderTransaction(
                 insider=str(row.get("Insider") or "unknown"),
@@ -191,7 +203,7 @@ def _parse_rows(frame: pd.DataFrame, cutoff: datetime) -> list[InsiderTransactio
                 date=date,
                 shares=_number("Shares"),
                 value=value,
-                category=classify_transaction(description, value),
+                category=category,
                 is_senior=_is_senior(position),
                 description=description,
             )
@@ -200,7 +212,8 @@ def _parse_rows(frame: pd.DataFrame, cutoff: datetime) -> list[InsiderTransactio
     return parsed
 
 
-def analyze(symbol: str, lookback_days: int = DEFAULT_LOOKBACK_DAYS) -> InsiderRead:
+def analyze(symbol: str, lookback_days: int = DEFAULT_LOOKBACK_DAYS,
+            company_name: str = "") -> InsiderRead:
     """Analyze recent insider activity for a symbol.
 
     Scores only open-market buys and sells; grants and option exercises are
@@ -224,8 +237,8 @@ def analyze(symbol: str, lookback_days: int = DEFAULT_LOOKBACK_DAYS) -> InsiderR
             notes=f"No insider transactions reported for {symbol}.",
         )
 
-    cutoff = datetime.now(timezone.utc) - timedelta(days=lookback_days)
-    transactions = _parse_rows(frame, cutoff)
+    cutoff = clock.now(timezone.utc) - timedelta(days=lookback_days)
+    transactions = _parse_rows(frame, cutoff, company_name)
 
     buys = [t for t in transactions if t.category == BUY]
     sells = [t for t in transactions if t.category == SELL]
@@ -278,6 +291,13 @@ def analyze(symbol: str, lookback_days: int = DEFAULT_LOOKBACK_DAYS) -> InsiderR
                 f"Excluded {len(grants)} compensation grants from the score "
                 f"(awards and vesting are pay, not conviction)."
             )
+
+    own = [t for t in transactions if t.category == COMPANY]
+    if own:
+        reasons.append(
+            f"Company's own trades (buybacks), not counted as insider activity: "
+            f"{len(own)} filings, ${sum(t.value for t in own):,.0f}."
+        )
 
     notes = (
         f"Insider activity for {symbol} reads {signal} over the last "

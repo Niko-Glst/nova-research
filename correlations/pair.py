@@ -183,7 +183,7 @@ def analyze_pair(
     refresh: bool = False,
     fetcher: data.Fetcher = fetch_price_history,
     fx_fetcher: data.Fetcher = fred.fetch_fred_series,
-    cache_dir: Path = data.CACHE_DIR,
+    cache_dir: Path | None = None,
     config: dict | None = None,
     now: datetime | None = None,
 ) -> PairAnalysis:

@@ -25,6 +25,7 @@ from datetime import datetime
 import numpy as np
 import pandas as pd
 
+from common import clock
 from agents import allocation_decision, benchmarks, risk_manager
 from config.settings import load_scoring_config
 from correlations import load_returns
@@ -80,7 +81,7 @@ def analyze(
     benchmark = benchmarks.benchmark_for(symbol)
     if benchmark is None:
         raise ValueError(f"No local index is configured for {symbol}.")
-    start = (pd.Timestamp(now or datetime.now()) - pd.DateOffset(years=LOOKBACK_YEARS))
+    start = (pd.Timestamp(now or clock.now()) - pd.DateOffset(years=LOOKBACK_YEARS))
     start_text = start.date().isoformat()
 
     def pair(other: str) -> pd.DataFrame:

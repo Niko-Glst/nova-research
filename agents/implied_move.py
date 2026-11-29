@@ -36,12 +36,13 @@ from __future__ import annotations
 import html
 import math
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from common import clock, run_mode
 from agents.ta_analyst import fetch_price_history
 from backtests.market_data import load_ohlcv
 from config.settings import ROOT_DIR, load_scoring_config
@@ -254,7 +255,7 @@ class MarketMove:
 
 
 def _is_partial(session: date, now: datetime | None) -> bool:
-    stamp = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz="UTC")
+    stamp = pd.Timestamp(now) if now is not None else pd.Timestamp(clock.now(timezone.utc))
     if stamp.tzinfo is None:
         stamp = stamp.tz_localize("UTC")
     local = stamp.tz_convert(MARKET_TZ)
@@ -349,6 +350,7 @@ def study(table: pd.DataFrame) -> dict[str, pd.DataFrame]:
 
 def write_study(tables: dict[str, pd.DataFrame], base: BaseRates, csv_path: Path | None = None,
                 html_path: Path | None = None) -> tuple[Path, Path]:
+    run_mode.refuse_in_replay("implied_move.write_study")
     from agents.html_report import _STYLE
 
     csv_path, html_path = csv_path or OUTPUT_CSV, html_path or OUTPUT_HTML

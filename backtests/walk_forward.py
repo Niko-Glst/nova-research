@@ -129,7 +129,8 @@ def _moments(daily: np.ndarray) -> tuple[float, float, float, int]:
     return float(mean / std), float((z**3).mean()), float((z**4).mean()), int(r.size)
 
 
-def deflated_sharpe(selected: np.ndarray, trial_sharpes_annual: np.ndarray) -> float:
+def deflated_sharpe(selected: np.ndarray, trial_sharpes_annual: np.ndarray,
+                    periods_per_year: int = TRADING_DAYS) -> float:
     """Probability that the selected strategy's Sharpe beats the best of N noise tries.
 
     Bailey & Lopez de Prado (2014): SR0 = sqrt(V) * ((1 - g) Z(1 - 1/N) +
@@ -138,7 +139,7 @@ def deflated_sharpe(selected: np.ndarray, trial_sharpes_annual: np.ndarray) -> f
     daily returns against SR0, corrected for skew and kurtosis. Sharpe ratios
     here are per day, as the formula requires.
     """
-    trials = trial_sharpes_annual[np.isfinite(trial_sharpes_annual)] / math.sqrt(TRADING_DAYS)
+    trials = trial_sharpes_annual[np.isfinite(trial_sharpes_annual)] / math.sqrt(periods_per_year)
     n_trials = trials.size
     if n_trials < 2:
         return float("nan")
@@ -161,7 +162,8 @@ class SharpeTest:
     n_observations: int
 
 
-def sharpe_difference_test(a: np.ndarray, b: np.ndarray) -> SharpeTest:
+def sharpe_difference_test(a: np.ndarray, b: np.ndarray,
+                           periods_per_year: int = TRADING_DAYS) -> SharpeTest:
     """Jobson-Korkie test of equal Sharpe ratios with Memmel's (2003) correction."""
     mask = np.isfinite(a) & np.isfinite(b)
     a, b = a[mask], b[mask]
@@ -174,7 +176,7 @@ def sharpe_difference_test(a: np.ndarray, b: np.ndarray) -> SharpeTest:
     if var <= 0:
         return SharpeTest(float("nan"), float("nan"), float("nan"), t)
     z = (sa - sb) / math.sqrt(var)
-    return SharpeTest(float((sa - sb) * math.sqrt(TRADING_DAYS)), float(z),
+    return SharpeTest(float((sa - sb) * math.sqrt(periods_per_year)), float(z),
                       float(math.erfc(abs(z) / math.sqrt(2.0))), t)
 
 

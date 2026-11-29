@@ -26,6 +26,7 @@ import math
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+from common import clock
 from agents.news_sources import NewsItem
 
 # Days after which an article carries half its original weight.
@@ -123,7 +124,7 @@ def analyze_volume(
     The baseline deliberately excludes the recent window, so a genuine spike is
     measured against normal conditions rather than against itself.
     """
-    now = now or datetime.now(timezone.utc)
+    now = now or clock.now(timezone.utc)
 
     # A truncated feed cannot support this analysis: it returns only the newest
     # articles, so there is never a baseline behind them and every symbol would
@@ -155,7 +156,7 @@ def analyze_volume(
     # capped and the "missing" baseline is an artifact of the cap, not a
     # genuine absence of earlier coverage.
     # Ages are computed against the `now` passed in, not against the wall clock.
-    # NewsItem.age_days reads datetime.now() directly, which would make this
+    # NewsItem.age_days reads clock.now() directly, which would make this
     # function's result depend on when it runs rather than on its arguments.
     def _age(item) -> float:
         return max(0.0, (now - item.published).total_seconds() / 86400.0)

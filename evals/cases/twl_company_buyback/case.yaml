@@ -1,0 +1,13 @@
+title: TW.L company buybacks counted as insider buys
+origin: reconstructed
+source: >
+  Run of 2026-11-11, reports/archive/TW.L_2026-11-11_1459.html: "Insider BULLISH",
+  "76 open-market buys ($41,795,958)", rows by "Taylor Wimpey PLC". The rows in
+  override.py are four of the 150 rows of a TW.L capture of 2026-11-28.
+base: TW.L
+criteria:
+  numbers_match:
+    expected: PASS
+    # Two director purchases; the two "Buy Back" rows are the company itself.
+    values: {insider.buy_count: 2}
+  verdict_change: {expected: PASS}

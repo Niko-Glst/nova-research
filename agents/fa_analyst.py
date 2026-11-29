@@ -22,9 +22,11 @@ import yaml
 import yfinance as yf
 
 from agents import currency
+from common import run_mode
 from common.files import atomic_write_text
+from common.locking import history_lock
 from common.rate_limit import get_limiter
-from config.settings import ROOT_DIR, load_allowed_sources
+from config.settings import ROOT_DIR, load_allowed_sources, load_scoring_config
 
 CUSTOM_PEERS_PATH = ROOT_DIR / "config" / "custom_peers.yaml"
 _CUSTOM_PEERS_HEADER = (
@@ -90,6 +92,37 @@ class PeerComparison:
     # symbol_metrics, not here. Defaulted, so it must follow the required fields.
     peer_values: dict[str, dict[str, float]] = field(default_factory=dict)
     is_custom: bool = False  # True when the peers were chosen for this company
+
+    def count(self, metric: str) -> int:
+        """How many peers the median of this metric rests on."""
+        return len(self.peer_values.get(metric, {}))
+
+    def judged(self, metric: str) -> float | None:
+        """The ratio to the median, if enough peers stand behind it."""
+        return self.relative.get(metric) if self.count(metric) >= min_peers() else None
+
+
+def min_peers() -> int:
+    return int(load_scoring_config()["peer_comparison"]["min_peers"])
+
+
+def peers_label(count: int) -> str:
+    return f"{count} peer" if count == 1 else f"{count} peers"
+
+
+# Fractions, shown as percentages.
+_PERCENT_METRICS = ("profit_margin", "operating_margin", "gross_margin", "revenue_growth",
+                    "earnings_growth", "return_on_equity")
+
+
+def peer_row(peers: PeerComparison, name: str, own: float, median_value: float) -> str:
+    """One line of the peer table. Without a ratio, both values still show."""
+    shape = ".1%" if name in _PERCENT_METRICS else ".2f"
+    ratio = peers.relative.get(name)
+    shown = f"{ratio:.2f}x" if ratio is not None else "-"
+    note = ", not judged" if peers.count(name) < min_peers() else ""
+    return (f"{name:<20} {own:>10{shape}} {median_value:>10{shape}} {shown:>10} "
+            f"({peers_label(peers.count(name))}{note})")
 
 
 @dataclass(frozen=True)
@@ -317,9 +350,11 @@ def load_custom_peers() -> dict[str, list[str]]:
 
 def save_custom_peers(symbol: str, peers: list[str]) -> None:
     """Remember the peers for one company, keeping those of the others."""
-    chosen = {**load_custom_peers(), symbol.strip().upper(): list(peers)}
-    atomic_write_text(CUSTOM_PEERS_PATH, _CUSTOM_PEERS_HEADER
-                      + yaml.safe_dump(chosen, default_flow_style=None))
+    run_mode.refuse_in_replay("fa_analyst.save_custom_peers")
+    with history_lock():
+        chosen = {**load_custom_peers(), symbol.strip().upper(): list(peers)}
+        atomic_write_text(CUSTOM_PEERS_PATH, _CUSTOM_PEERS_HEADER
+                          + yaml.safe_dump(chosen, default_flow_style=None))
 
 
 def _resolve_peers(symbol: str, sector: str, industry: str) -> tuple[list[str], str, bool]:
@@ -463,7 +498,9 @@ def compare_to_peers(
         if not _is_comparable(name, own):
             unpriceable.append(name)
             continue
-        relative[name] = own / med
+        # A ratio only means something between two positive values.
+        if own > 0 and med > 0:
+            relative[name] = own / med
 
     # Verdict from the valuation multiples only: below the peer median on most
     # of them reads cheap, above reads expensive. Quality metrics are reported
@@ -472,7 +509,7 @@ def compare_to_peers(
     votes = [
         relative[name]
         for name in _LOWER_IS_CHEAPER
-        if name in relative and relative[name] > 0
+        if name in relative and len(per_ticker.get(name, {})) >= min_peers()
     ]
     if not votes:
         verdict = "unknown"

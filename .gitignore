@@ -62,3 +62,16 @@ htmlcov/
 # --- Generated HTML reports ---
 reports/
 correlation_reports/
+
+# --- Pipeline run folders (inputs and outputs per run) ---
+runs/
+evals/fixtures/
+evals/results/
+
+# --- Claude Code agent worktrees ---
+.claude/worktrees/
+
+# The portfolio book and broker exports: private financial data.
+data/book/
+config/nova_book.yaml
+config/nova_instruments.yaml

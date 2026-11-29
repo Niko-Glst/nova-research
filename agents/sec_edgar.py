@@ -119,9 +119,9 @@ def _read_cache(path: Path) -> dict | None:
         return None
 
 
-def cik_for(ticker: str, fetcher: Fetcher | None = None, cache_dir: Path = CACHE_DIR) -> int | None:
+def cik_for(ticker: str, fetcher: Fetcher | None = None, cache_dir: Path | None = None) -> int | None:
     """The CIK SEC files the ticker under, or None (non-US listings have none)."""
-    table = get_json(TICKERS_URL, Path(cache_dir) / "company_tickers.json",
+    table = get_json(TICKERS_URL, Path(cache_dir or CACHE_DIR) / "company_tickers.json",
                      TICKERS_MAX_AGE_HOURS, fetcher)
     wanted = ticker.strip().upper()
     for row in table.values():
@@ -131,9 +131,9 @@ def cik_for(ticker: str, fetcher: Fetcher | None = None, cache_dir: Path = CACHE
 
 
 def company_facts(cik: int, fetcher: Fetcher | None = None,
-                  cache_dir: Path = CACHE_DIR) -> dict:
+                  cache_dir: Path | None = None) -> dict:
     url = COMPANYFACTS_URL.format(cik=cik)
-    return get_json(url, Path(cache_dir) / f"companyfacts_CIK{cik:010d}.json",
+    return get_json(url, Path(cache_dir or CACHE_DIR) / f"companyfacts_CIK{cik:010d}.json",
                     FACTS_MAX_AGE_HOURS, fetcher)
 
 

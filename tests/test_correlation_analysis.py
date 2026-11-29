@@ -152,6 +152,27 @@ class TestRunAnalysis:
         index = (tmp_path / "reports" / "index.html").read_text(encoding="utf-8")
         assert "Out of sample" in index and "best forecaster" in index
 
+    def test_pipeline_and_timeseries_on_the_investor_view(self, analysis):
+        pipe, ts = analysis.pipeline, analysis.timeseries
+        assert pipe is not None and set(pipe.local) == {"US1", "US2", "EU1.PA"}
+        assert set(pipe.converted) == {"US1", "US2", "EU1.PA"} and "USD" in pipe.fx
+        assert ts is not None and ts.market == "US1"
+        # The proxy is in the universe: three pairs, each tested once.
+        assert len(ts.constancy) == 3
+        assert {c.symbol for c in ts.checks} == {"US1", "US2", "EU1.PA"}
+        assert "OVER TIME" in format_analysis(analysis)
+        payload = json.loads(json.dumps(to_jsonable(analysis), allow_nan=False))
+        assert "local" not in payload["pipeline"]          # price series stay out of the JSON
+        assert "path" not in payload["timeseries"]["versus_market"][0]
+
+    def test_html_shows_the_data_steps_and_the_tests(self, analysis):
+        from correlations import html as html_report
+
+        page = html_report.render(analysis)
+        assert "The data, step by step" in page and "Correlation over time, with tests" in page
+        assert "Exchange rates used for the conversion" in page
+        assert "Wied" in page and ">nan<" not in page.lower()
+
     def test_evaluation_can_be_skipped(self, tmp_path):
         frames = _fake_market()
         result = run_analysis(

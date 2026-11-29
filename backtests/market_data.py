@@ -29,6 +29,7 @@ from pathlib import Path
 import pandas as pd
 import yfinance as yf
 
+from common import clock
 from agents.ta_analyst import fetch_price_history
 from common.files import atomic_write, atomic_write_text
 from common.rate_limit import get_limiter
@@ -79,14 +80,14 @@ def _write_meta(meta_path: Path, now: datetime, rows: int) -> None:
 def load_ohlcv(
     symbol: str,
     refresh: bool = False,
-    cache_dir: Path = OHLCV_CACHE,
+    cache_dir: Path | None = None,
     fetcher: Fetcher = fetch_price_history,
     now: datetime | None = None,
 ) -> pd.DataFrame:
     """Daily OHLCV indexed by local exchange date, from the cache when fresh."""
     symbol = symbol.strip().upper()
-    now = now or datetime.now(timezone.utc)
-    cache_dir = Path(cache_dir)
+    now = now or clock.now(timezone.utc)
+    cache_dir = Path(cache_dir or OHLCV_CACHE)
     csv_path = cache_dir / f"{_stem(symbol)}.csv"
     meta_path = cache_dir / f"{_stem(symbol)}.meta.json"
 
@@ -136,14 +137,14 @@ def fetch_earnings(symbol: str) -> pd.DataFrame:
 def load_earnings(
     symbol: str,
     refresh: bool = False,
-    cache_dir: Path = EARNINGS_CACHE,
+    cache_dir: Path | None = None,
     fetcher: Callable[[str], pd.DataFrame] = fetch_earnings,
     now: datetime | None = None,
 ) -> pd.DataFrame:
     """Earnings history with New York announcement timestamps, cached."""
     symbol = symbol.strip().upper()
-    now = now or datetime.now(timezone.utc)
-    cache_dir = Path(cache_dir)
+    now = now or clock.now(timezone.utc)
+    cache_dir = Path(cache_dir or EARNINGS_CACHE)
     csv_path = cache_dir / f"{_stem(symbol)}.csv"
     meta_path = cache_dir / f"{_stem(symbol)}.meta.json"
 

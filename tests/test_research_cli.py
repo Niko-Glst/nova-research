@@ -31,7 +31,7 @@ def run(monkeypatch):
 
     monkeypatch.setattr(research.research_report, "analyze", analyze)
     monkeypatch.setattr(research.research_report, "format_report", lambda report: "text")
-    monkeypatch.setattr(research.signal_snapshots, "record", state.recorded.append)
+    monkeypatch.setattr(research.signal_snapshots, "record", lambda r: state.recorded.append(r) or True)
     return state
 
 

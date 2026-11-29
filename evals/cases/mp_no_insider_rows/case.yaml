@@ -1,0 +1,10 @@
+title: No insider rows shown as zero trades
+origin: captured
+source: >
+  Run of 2026-11-25, reports/archive/MP_2026-11-25_1654.html: "Insider UNKNOWN" with
+  "Open-market buys 0 / sells 0 / Net flow $0". A 2026-11-28 capture of MP also
+  returned no insider rows, so no override is needed.
+base: MP
+criteria:
+  missing_is_unknown: {expected: PASS, missing: [insider]}
+  verdict_change: {expected: PASS}

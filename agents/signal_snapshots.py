@@ -23,9 +23,13 @@ import csv
 import math
 from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
+from common import clock, run_mode
 from agents import snapshot_store
 from common.files import atomic_write, retry_on_lock
+from common.locking import history_lock
+from config.settings import load_pipeline_config
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 SNAPSHOT_PATH = ROOT_DIR / "data" / "snapshots" / "signals.csv"
@@ -103,8 +107,11 @@ def snapshot_row(report, now: datetime | None = None) -> dict[str, str]:
                    reddit_posts=str(s.reddit_sample))
     if report.insider is not None:
         i = report.insider
-        row.update(insider_signal=i.signal, insider_buys=str(i.buy_count),
-                   insider_sells=str(i.sell_count), insider_net_value=_num(i.net_value))
+        row.update(insider_signal=i.signal)
+        # Unknown is not zero: leave the counts empty.
+        if i.signal != "unknown":
+            row.update(insider_buys=str(i.buy_count), insider_sells=str(i.sell_count),
+                       insider_net_value=_num(i.net_value))
     breadth = getattr(report, "breadth", None)
     if breadth is not None:
         row.update(breadth_signal=breadth.signal, breadth_group=breadth.group)
@@ -186,34 +193,79 @@ def has_peer_read(report) -> bool:
     return peers is not None and peers.verdict != "unknown"
 
 
+def _local_day(moment: datetime):
+    """The calendar day of the once-per-day rule (config/pipeline.yaml)."""
+    zone = ZoneInfo(load_pipeline_config()["dedupe_timezone"])
+    return moment.astimezone(zone).date()
+
+
+def _recorded_that_day(symbol: str, day, path: Path, store_dir: Path) -> str | None:
+    """`recorded_at` of a live snapshot of this symbol on `day`, or None."""
+    if snapshot_store.active(store_dir):
+        frame = snapshot_store.load(store_dir, source=snapshot_store.LIVE_RUN)
+        stamps = frame.loc[frame["ticker"] == symbol, "recorded_at"].unique()
+    elif path.exists():
+        with path.open(newline="", encoding="utf-8") as fh:
+            stamps = [r["recorded_at"] for r in csv.DictReader(fh) if r.get("symbol") == symbol]
+    else:
+        stamps = []
+    for stamp in stamps:
+        moment = datetime.fromisoformat(str(stamp))
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=timezone.utc)
+        if _local_day(moment) == day:
+            return str(stamp)
+    return None
+
+
+def recorded_today(symbol: str, path: Path | None = None, now: datetime | None = None,
+                   store_dir: Path | None = None) -> str | None:
+    """`recorded_at` of today's snapshot of `symbol`, or None."""
+    store_dir = Path(store_dir) if store_dir is not None else snapshot_store.STORE_DIR
+    path = Path(path) if path is not None else SNAPSHOT_PATH
+    with history_lock():
+        return _recorded_that_day(symbol, _local_day(now or clock.now(timezone.utc)),
+                                  path, store_dir)
+
+
 def record(report, path: Path | None = None, now: datetime | None = None,
-           store_dir: Path | None = None) -> Path:
+           store_dir: Path | None = None) -> Path | None:
     """Append this report to the long store once migrated, else to the wide CSV.
+
+    One snapshot per symbol per day: a second one returns None and writes nothing.
 
     A store that cannot be written raises StoreUnavailable (an OSError) with the
     fix, which research.py and serve.py report without failing the run.
     """
+    run_mode.refuse_in_replay("signal_snapshots.record")
     store_dir = Path(store_dir) if store_dir is not None else snapshot_store.STORE_DIR
-    if snapshot_store.active(store_dir):
+    with history_lock():
         row = snapshot_row(report, now)
-        frame = snapshot_store.wide_to_long([row], snapshot_store.LIVE_RUN,
-                                            lambda r: r.get("model_version", ""))
-        return snapshot_store.append(frame, store_dir)
-    path = Path(path) if path is not None else SNAPSHOT_PATH
-    path.parent.mkdir(parents=True, exist_ok=True)
-    new_file = not path.exists()
-    if not new_file:
-        with path.open(newline="", encoding="utf-8") as fh:
-            header = next(csv.reader(fh), [])
-        if header != list(COLUMNS):
-            if header != list(COLUMNS[: len(header)]):
-                raise ValueError(
-                    f"{path} has columns this version does not recognise; not appending."
-                )
-            _widen(path, header)
-    _append_row(path, COLUMNS,
-                {**snapshot_row(report, now), "schema_version": CSV_SCHEMA_VERSION}, new_file)
-    return path
+        moment = datetime.fromisoformat(row["recorded_at"])
+        if moment.tzinfo is None:  # as _recorded_that_day reads a stored one
+            moment = moment.replace(tzinfo=timezone.utc)
+        if _recorded_that_day(row["symbol"], _local_day(moment),
+                              Path(path) if path is not None else SNAPSHOT_PATH, store_dir):
+            return None
+        if snapshot_store.active(store_dir):
+            frame = snapshot_store.wide_to_long([row], snapshot_store.LIVE_RUN,
+                                                lambda r: r.get("model_version", ""))
+            return snapshot_store.append(frame, store_dir)
+        path = Path(path) if path is not None else SNAPSHOT_PATH
+        path.parent.mkdir(parents=True, exist_ok=True)
+        new_file = not path.exists()
+        if not new_file:
+            with path.open(newline="", encoding="utf-8") as fh:
+                header = next(csv.reader(fh), [])
+            if header != list(COLUMNS):
+                if header != list(COLUMNS[: len(header)]):
+                    raise ValueError(
+                        f"{path} has columns this version does not recognise; not appending."
+                    )
+                _widen(path, header)
+        _append_row(path, COLUMNS,
+                    {**row, "schema_version": CSV_SCHEMA_VERSION}, new_file)
+        return path
 
 
 def load_rows(path: Path | None = None,
@@ -233,36 +285,38 @@ def load_rows(path: Path | None = None,
 def record_rescores(results, path: Path | None = None, now: datetime | None = None,
                     store_dir: Path | None = None) -> int:
     """Append rescored runs (only those that could be rescored); never edits a row."""
+    run_mode.refuse_in_replay("signal_snapshots.record_rescores")
     now = now or datetime.now(timezone.utc)
     store_dir = Path(store_dir) if store_dir is not None else snapshot_store.STORE_DIR
     rescored = [r for r in results if r.rescored]
-    if snapshot_store.active(store_dir):
-        if not rescored:
-            return 0
-        rows = [{"symbol": r.symbol, "recorded_at": r.recorded_at,
-                 "asof": r.recorded_at[:10], "model_version": r.model_version,
-                 "score": _num(r.score), "verdict": r.verdict, "flows_signal": r.flows_signal,
-                 "original_model": r.original_model,
-                 "rescored_at": now.isoformat(timespec="seconds")} for r in rescored]
-        frame = snapshot_store.wide_to_long(rows, snapshot_store.RESCORE,
-                                            lambda r: r["model_version"])
-        snapshot_store.append(frame, store_dir)
-        return len(rescored)
-    path = Path(path) if path is not None else RESCORED_PATH
-    path.parent.mkdir(parents=True, exist_ok=True)
-    new_file = not path.exists()
-    written = 0
-    for r in rescored:
-        _append_row(path, RESCORED_COLUMNS, {
-            "rescored_at": now.isoformat(timespec="seconds"), "symbol": r.symbol,
-            "recorded_at": r.recorded_at, "original_model": r.original_model,
-            "model_version": r.model_version, "score": _num(r.score),
-            "verdict": r.verdict, "flows_signal": r.flows_signal,
-        }, header=new_file and written == 0)
-        written += 1
-    if new_file and not written:  # an empty file still gets its header
-        _append_row(path, RESCORED_COLUMNS, None, header=True)
-    return written
+    with history_lock():
+        if snapshot_store.active(store_dir):
+            if not rescored:
+                return 0
+            rows = [{"symbol": r.symbol, "recorded_at": r.recorded_at,
+                     "asof": r.recorded_at[:10], "model_version": r.model_version,
+                     "score": _num(r.score), "verdict": r.verdict, "flows_signal": r.flows_signal,
+                     "original_model": r.original_model,
+                     "rescored_at": now.isoformat(timespec="seconds")} for r in rescored]
+            frame = snapshot_store.wide_to_long(rows, snapshot_store.RESCORE,
+                                                lambda r: r["model_version"])
+            snapshot_store.append(frame, store_dir)
+            return len(rescored)
+        path = Path(path) if path is not None else RESCORED_PATH
+        path.parent.mkdir(parents=True, exist_ok=True)
+        new_file = not path.exists()
+        written = 0
+        for r in rescored:
+            _append_row(path, RESCORED_COLUMNS, {
+                "rescored_at": now.isoformat(timespec="seconds"), "symbol": r.symbol,
+                "recorded_at": r.recorded_at, "original_model": r.original_model,
+                "model_version": r.model_version, "score": _num(r.score),
+                "verdict": r.verdict, "flows_signal": r.flows_signal,
+            }, header=new_file and written == 0)
+            written += 1
+        if new_file and not written:  # an empty file still gets its header
+            _append_row(path, RESCORED_COLUMNS, None, header=True)
+        return written
 
 
 def load_rescores(path: Path | None = None,
