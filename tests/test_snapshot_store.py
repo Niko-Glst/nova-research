@@ -12,6 +12,7 @@ import pandas as pd
 import pytest
 
 from agents import signal_snapshots, snapshot_store
+from tests.snapshot_helpers import closed
 
 ROOT = Path(__file__).resolve().parent.parent
 _spec = importlib.util.spec_from_file_location(
@@ -43,7 +44,7 @@ def _legacy_csv(path: Path) -> list[list[str]]:
 
 def _report():
     return SimpleNamespace(symbol="IBRX", verdict="negative", score=-0.375, confidence=1.0,
-                           technical=None, fundamental=None, sentiment=None, insider=None,
+                           technical=closed(), fundamental=None, sentiment=None, insider=None,
                            flows=None, model_version="2.0.0")
 
 

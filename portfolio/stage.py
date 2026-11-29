@@ -22,7 +22,7 @@ from config.settings import ROOT_DIR
 from correlations import analysis as correlation_analysis
 from correlations import data as correlation_data
 from correlations import html as correlation_html
-from portfolio import allocation, ecb, factor_stage, performance
+from portfolio import allocation, ecb, factor_stage, forward, performance
 from portfolio.book import TYPES, Book
 from portfolio.datacheck import fetch_currency
 from portfolio.degiro import balances, read_statement
@@ -41,6 +41,8 @@ class Portfolio:
     summary: dict = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
     files: dict[str, str] = field(default_factory=dict)  # name -> content
+    frozen_close: str = ""  # the close today's weights belong to
+    weights: dict[str, float] = field(default_factory=dict)
 
 
 def fetch_bars(symbol: str, start: str) -> pd.DataFrame:
@@ -162,7 +164,8 @@ def run(book: Book, now: datetime, config: dict, instruments_path: Path | None =
         rate: Callable = ecb.fetch_rate,
         correlate: Callable | None = correlations_page,
         history: Callable | None = fetch_total_return,
-        factor_test: Callable | None = factor_stage.run) -> Portfolio:
+        factor_test: Callable | None = factor_stage.run,
+        forward_path: Path | None = None) -> Portfolio:
     out = Portfolio()
     instruments = load_instruments(Path(instruments_path or INSTRUMENTS_PATH))
     trades, cash = read_statement(book.statement)
@@ -272,13 +275,25 @@ def run(book: Book, now: datetime, config: dict, instruments_path: Path | None =
     if history is not None and factor_test is not None:
         # As above: a failure is stated and the other figures stand.
         try:
-            decomposition = factor_test(book, returns, values["estimated"],
-                                        _todays_weights(book, instruments, closes, fx,
-                                                        values, end), end, history)
+            decomposition = factor_test(book, returns, values["estimated"], end, history)
             out.files["factors.csv"] = factor_stage.table(decomposition)
         except Exception as exc:  # noqa: BLE001 -- shown as not computed, never filled in
             decomposition = {"status": f"not computed: {type(exc).__name__}: {exc}"}
             out.warnings.append(f"factors {decomposition['status']}")
+
+    followed = None
+    if history is not None:
+        try:
+            out.weights = _todays_weights(book, instruments, closes, fx, values, end)
+            out.frozen_close = str(end.date())
+            frozen = forward.load(forward_path)
+            if frozen is not None:
+                followed = forward.measure(frozen, config["benchmark"],
+                                           {p.symbol: p.quantity for p in book.positions},
+                                           history)
+        except Exception as exc:  # noqa: BLE001 -- shown as not computed, never filled in
+            followed = {"status": f"not computed: {type(exc).__name__}: {exc}"}
+            out.warnings.append(f"followed weights {followed['status']}")
 
     table = values.assign(book_return=returns, benchmark_return=bench, risk_free=risk_free)
     out.files["weekly.csv"] = table.to_csv(index_label="friday")
@@ -288,8 +303,10 @@ def run(book: Book, now: datetime, config: dict, instruments_path: Path | None =
         out.files["correlations.html"] = page
     out.summary = {
         "window_end": str(end.date()), "m2": measures, "rules": rules,
+        "benchmark": {k: config["benchmark"].get(k) for k in ("symbol", "name")},
         "estimated": sorted(estimate), "unavailable": unavailable, "allocation": tested,
         "factors": decomposition,
+        "forward": followed,
         "correlation_notes": notes,
         "fx_note": "USD holdings carry currency risk; the hedged benchmark does not.",
         "sources": {"prices": "Yahoo", "fx": "Yahoo (values), FRED (correlations)",

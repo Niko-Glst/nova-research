@@ -89,6 +89,10 @@ class TechnicalRead:
     signal: str  # "bullish" / "bearish" / "neutral"
     notes: str
     reasons: list[str] = field(default_factory=list)
+    # The exchange date of the bar "close" comes from, and whether that session
+    # was still running (then it is a price, not a close).
+    close_date: str = ""
+    session_open: bool = False
 
 
 def fetch_price_history(symbol: str, period: str = "1y") -> pd.DataFrame:
@@ -426,4 +430,6 @@ def analyze(symbol: str, period: str = "1y") -> TechnicalRead:
         signal=signal,
         notes=notes,
         reasons=reasons,
+        close_date=price_history.index[-1].date().isoformat(),
+        session_open=session_still_open(price_history, clock.now(timezone.utc)),
     )

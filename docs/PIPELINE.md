@@ -5,8 +5,8 @@ portfolio, and how its output is graded. This file is the contract: each stage
 lists what it reads and what it writes. Code follows it phase by phase; a
 phase starts only after the owner's OK on the previous one.
 
-Status (2026-11-29): P0, P1a, P1b and P3a-d built; P2 done except shortened
-sessions (deferred); P3e not built. Nothing exists as code unless marked
+Status (2026-11-29): P0, P1a, P1b and P3a-e built; P2 done except shortened
+sessions (deferred); P4 deferred. Nothing exists as code unless marked
 **built** or listed here.
 
 ## 1. Why a pipeline
@@ -45,8 +45,10 @@ this book.
 - **No watchlist** for now.
 - A holding traded on an exchange Yahoo does not quote is priced from another
   listing of the same ISIN, noted in the private book.
-- **One snapshot per symbol per day** (Europe/Amsterdam date), for
-  `research.py`, `serve.py` and `pipeline.py` alike.
+- **One snapshot per symbol, date of the close used and model version**, for
+  `research.py`, `serve.py` and `pipeline.py` alike: the first stays, and another
+  model version is a series of its own. While a session is open nothing is
+  recorded for that exchange, since there is no close yet.
 - **One stale price stops the run.** A price is stale when more than one
   finished session of its exchange is missing (`config/pipeline.yaml`: closing
   times and holidays per exchange). A single missing session is a warning.
@@ -170,6 +172,9 @@ stops the run with a clear message; it never fills in a guess.
 Equal weight, inverse volatility, Sharpe-weighted (weight in proportion to the
 positive part of the trailing Sharpe; equal when none is positive) and today's
 weights, each walked forward point in time against 100% `IWDE.AS`. Long only.
+**Today's weights are counted as a variant tried but never reported**: applied
+to the past they are hindsight. No historical return of today's weights appears
+anywhere.
 Settings in `config/pipeline.yaml`, section `allocation`.
 
 - **Point in time:** weights set on the first Friday of a month use the 104
@@ -184,14 +189,19 @@ Settings in `config/pipeline.yaml`, section `allocation`.
 - **No weight is recommended** unless a rule reaches 0.95 both above the
   benchmark and above equal weight on the same holdings: the list was picked with
   hindsight, so beating the index alone says little about the weighting. Equal
-  weight is therefore never recommended, and today's weights are
-  hindsight and are never shown as a recommendation. Below 52 out-of-sample
+  weight is therefore never recommended. Below 52 out-of-sample
   weeks the result is "not enough history".
 - The output states the number of weeks, how many had a negative ECB rate, that
   the holdings tested were chosen with hindsight, and that with four alike
   variants the deflation is weak.
 - A failure of this stage is shown as "not computed" with the reason; the values,
   M2 and correlations of 3b stand.
+
+**Today's weights, followed forward** (owner, 2026-11-29). The weights of a
+complete live run are frozen once, on their close, in a private file
+(`data/book/forward_weights.yaml`; delete it by hand to freeze again). Each run
+then shows what those weights, bought once and held, have returned since, in EUR
+and dividend-adjusted, beside `IWDE.AS`. Nothing before the freeze is shown.
 
 ### 3d. Factor decomposition (phase P3d, correlation plan phase 3)
 
@@ -202,11 +212,9 @@ investment, momentum), in USD, from the two daily files on the allowlist.
   the previous Friday up to and including this one; only complete weeks, a week
   with a missing value is dropped and counted. The rebuilt book is too short
   for monthly returns.
-- **Subjects:** the book's actual weekly returns; today's weights held constant
-  (hindsight: rebalanced weekly, no costs, no cash) over the weeks all holdings
-  exist, with betas only (its alpha would be hindsight); each holding over up to
-  5 years of dividend-adjusted closes. At least 52 weeks, else "not enough
-  history".
+- **Subjects:** the book's actual weekly returns and each holding over up to 5
+  years of dividend-adjusted closes. At least 52 weeks, else "not enough
+  history". Today's mix is not regressed: that would be its hindsight history.
 - **Estimates:** the book is also regressed without the weeks whose value rests
   on an estimate (either end of the week), shown beside it even below 52 weeks
   (20 at least) and marked so.
@@ -218,17 +226,30 @@ investment, momentum), in USD, from the two daily files on the allowlist.
 - **Statistics:** OLS with Newey-West errors (lag `floor(4 (n/100)^(2/9))`),
   Student-t p-values with n-7 degrees of freedom, R2 and adjusted R2, alpha per
   week and times 52. Holding alphas are judged at 0.05 divided by their number
-  (Bonferroni); the book and the mix are outside that family.
+  (Bonferroni); the book is outside that family.
 - The output states the last factor week, the weeks lost after it and the
   book's estimated weeks; the manifest records download time, last factor date
   and the hash of each zip. A failure is "not computed"; the rest stands.
 
 ### 3e. Desk note (phase P3e)
 
-An HTML note rendered to PDF with headless Microsoft Edge, as done so far (no
-new dependency). Format: an "X vs Y" title, what is compared with what, the
-full analysis, the conclusion last. Every number comes from the run folder.
-The eval results are an appendix. Kept local.
+`desk_note.py <run folder>` writes `desk_note.html` and, with headless Microsoft
+Edge, `desk_note.pdf` into that folder. For the owner and invited analysts;
+kept local.
+
+- **Percentages only.** The loader hands the renderer no values, quantities,
+  prices or thesis levels; currency amounts, the run's amounts and local paths
+  in warnings are named as withheld, and a note that would still show one is
+  not written.
+- **Order:** title "X vs Y", what is compared, return and risk, signal or noise
+  (Newey-West p-value and observations; a Sharpe test for the M2 gap), factors,
+  allocation rules, followed weights, holdings (research runs only), caveats,
+  appendix, and the conclusion last, written by fixed rules.
+- Every number comes from the run folder; the latest eval results are copied
+  into it first. They grade stock reports, not the note.
+- The appendix holds a self-check against the draft desk-note criteria of
+  section 4; a failed check stops the note.
+- Only a complete run without errors is written up; not a dry run.
 
 ## 4. Evals: grading the output
 

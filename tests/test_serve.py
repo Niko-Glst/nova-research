@@ -145,7 +145,9 @@ class TestTrackRecord:
         saved, signals = [], []
         monkeypatch.setattr(serve.report_archive, "save_report",
                             lambda report, directory: saved.append(report))
-        monkeypatch.setattr(serve.signal_snapshots, "record", signals.append)
+        monkeypatch.setattr(
+            serve.signal_snapshots, "record",
+            lambda r: signals.append(r) or serve.signal_snapshots.SnapshotResult("recorded"))
         serve._write_report_file(report)
         assert saved == [report] and len(signals) == recorded
 

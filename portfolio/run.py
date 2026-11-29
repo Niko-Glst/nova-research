@@ -7,6 +7,7 @@ manifest with `complete: true`.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import shutil
@@ -21,7 +22,7 @@ from agents import report_archive, research_report, signal_snapshots
 from common import replay
 from common.files import atomic_write_text
 from config.settings import ROOT_DIR, load_pipeline_config
-from portfolio import datacheck, stage, thesis_check
+from portfolio import datacheck, forward, stage, thesis_check
 from portfolio.book import load_book
 from portfolio.run_index import render_index
 
@@ -131,13 +132,26 @@ def _phase_b(reports: dict, manifest: dict, folder: Path, reports_dir: Path,
         _write_manifest(folder, manifest)
         if not signal_snapshots.has_peer_read(report):
             entry["snapshot"] = "not recorded: no peer comparison"
-        elif signal_snapshots.record(report) is None:
-            existing = signal_snapshots.recorded_today(report.symbol)
-            entry["snapshot"] = f"already existed (recorded_at {existing})"
         else:
-            entry["snapshot"] = "recorded"
-            manifest["written"].append(f"snapshot {symbol}")
+            result = signal_snapshots.record(report)
+            entry["snapshot"] = result.reason()
+            if result.recorded:
+                manifest["written"].append(f"snapshot {symbol}")
         _write_manifest(folder, manifest)
+
+
+def _freeze_weights(book, figures, forward_path: Path, manifest: dict) -> None:
+    """After the run is complete, so a failure here is a warning, not a failed run."""
+    if figures is None or not figures.weights:
+        return
+    try:
+        held = {p.symbol: p for p in book.positions}
+        if forward.freeze(figures.frozen_close, figures.weights,
+                          {s: held[s].currency for s in figures.weights},
+                          {s: held[s].quantity for s in figures.weights}, forward_path):
+            manifest["written"].append("today's weights frozen to be followed")
+    except Exception as exc:  # noqa: BLE001 -- the reports and snapshots stand
+        manifest["warnings"].append(f"today's weights not frozen: {type(exc).__name__}: {exc}")
 
 
 def _relative(path: Path, folder: Path) -> str:
@@ -174,6 +188,7 @@ def run(book_path=None, runs_dir: Path | None = None, reports_dir: Path | None =
         check_data: Callable = datacheck.check,
         portfolio: Callable = stage.run,
         portfolio_only: bool = False,
+        forward_path: Path | None = None,
         progress: Callable[[str], None] = lambda message: None) -> RunResult:
     if dry_run and portfolio_only:
         raise ValueError("--dry-run and --portfolio-only exclude each other")
@@ -213,6 +228,14 @@ def run(book_path=None, runs_dir: Path | None = None, reports_dir: Path | None =
                 if source.exists():
                     shutil.copyfile(source, folder / INPUTS / name)
                     manifest["config_sha256"][name] = _sha256(source)
+        forward_path = Path(forward_path or forward.PATH)
+        if forward_path.exists():
+            # The run reads its own copy, so its inputs are complete.
+            shutil.copyfile(forward_path, folder / INPUTS / "forward_weights.yaml")
+            manifest["config_sha256"]["forward_weights.yaml"] = _sha256(forward_path)
+            if portfolio is stage.run:
+                portfolio = functools.partial(
+                    stage.run, forward_path=folder / INPUTS / "forward_weights.yaml")
         progress("data check, portfolio and research (no history is written yet)")
         check, reports, figures = _phase_a(book, manifest, folder, now, config, analyze,
                                            check_data, portfolio, not portfolio_only)
@@ -238,6 +261,7 @@ def run(book_path=None, runs_dir: Path | None = None, reports_dir: Path | None =
                 progress("writing reports and snapshots")
                 _phase_b(reports, manifest, folder, reports_dir, now.replace(tzinfo=None))
                 manifest["complete"] = True
+                _freeze_weights(book, figures, forward_path, manifest)
     except Exception as exc:  # noqa: BLE001 -- reported, and it stops the run
         manifest["errors"].append(f"{type(exc).__name__}: {exc}")
     finally:

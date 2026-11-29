@@ -9,11 +9,11 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import date, datetime, time, timedelta
-from zoneinfo import ZoneInfo
+from datetime import date, datetime, timedelta
 
 import yfinance as yf
 
+from common.exchange_calendar import calendar_for, is_session, last_finished_day
 from common.rate_limit import get_limiter
 
 BASE = "EUR"
@@ -51,37 +51,11 @@ def fetch_currency(symbol: str) -> str | None:
     return (yf.Ticker(symbol).info or {}).get("currency")
 
 
-def _calendar(symbol: str, config: dict) -> dict:
-    exchanges = config["exchanges"]
-    if symbol.endswith(_FX):
-        return exchanges[_FX]
-    suffix = "." + symbol.rsplit(".", 1)[1] if "." in symbol else ""
-    if suffix not in exchanges:
-        raise KeyError(f"{symbol}: no exchange calendar for suffix {suffix!r} "
-                       "in config/pipeline.yaml")
-    return exchanges[suffix]
-
-
-def _is_session(day: date, calendar: dict) -> bool:
-    return day.weekday() < 5 and day not in {_as_date(h) for h in calendar["holidays"]}
-
-
-def _as_date(value) -> date:
-    return value if isinstance(value, date) else date.fromisoformat(str(value))
-
-
-def _last_finished_day(calendar: dict, now: datetime) -> date:
-    """The latest calendar day whose session could have closed by `now`."""
-    local = now.astimezone(ZoneInfo(calendar["timezone"]))
-    close = time.fromisoformat(calendar["close"])
-    return local.date() if local.time() >= close else local.date() - timedelta(days=1)
-
-
 def missed_sessions(last: date, symbol: str, now: datetime, config: dict) -> int:
-    calendar = _calendar(symbol, config)
-    end, day, missed = _last_finished_day(calendar, now), last + timedelta(days=1), 0
+    calendar = calendar_for(symbol, config)
+    end, day, missed = last_finished_day(calendar, now), last + timedelta(days=1), 0
     while day <= end:
-        missed += _is_session(day, calendar)
+        missed += is_session(day, calendar)
         day += timedelta(days=1)
     return missed
 
@@ -89,14 +63,14 @@ def missed_sessions(last: date, symbol: str, now: datetime, config: dict) -> int
 def _check_one(symbol: str, now: datetime, config: dict, result: DataCheck,
                history: Callable, expected_currency: str | None,
                currency_of: Callable) -> Quote | None:
-    calendar = _calendar(symbol, config)
+    calendar = calendar_for(symbol, config)
     bars = history(symbol)
     if bars is None or bars.empty:
         result.errors.append(f"{symbol}: no price history")
         return None
     closes = bars["Close"].dropna()
     # A bar of a session still open is not a close.
-    finished = _last_finished_day(calendar, now)
+    finished = last_finished_day(calendar, now)
     closes = closes[[stamp.date() <= finished for stamp in closes.index]]
     if closes.empty:
         result.errors.append(f"{symbol}: no finished session in the history")
@@ -123,7 +97,7 @@ def _check_one(symbol: str, now: datetime, config: dict, result: DataCheck,
     have = {stamp.date() for stamp in closes.index}
     day, gaps = min(have), []
     while day < last:
-        if day not in have and _is_session(day, calendar):
+        if day not in have and is_session(day, calendar):
             gaps.append(day)
         day += timedelta(days=1)
     if gaps:

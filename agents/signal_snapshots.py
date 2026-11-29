@@ -21,12 +21,13 @@ from __future__ import annotations
 
 import csv
 import math
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
-from common import clock, run_mode
 from agents import snapshot_store
+from common import run_mode
+from common.exchange_calendar import inferred_close_date
 from common.files import atomic_write, retry_on_lock
 from common.locking import history_lock
 from config.settings import load_pipeline_config
@@ -59,6 +60,8 @@ COLUMNS = (
     # Added 2026-10-25 with agents/implied_move.py (shown, not scored).
     "market_move_session", "market_move", "market_vix_prev", "market_implied_move",
     "market_move_multiple", "market_move_tier", "market_move_partial",
+    # Added 2026-11-29: the session the close belongs to; the key of a snapshot.
+    "close_date",
 )
 
 # The wide CSV is schema 1; the long parquet store (agents/snapshot_store.py)
@@ -89,6 +92,8 @@ def snapshot_row(report, now: datetime | None = None) -> dict[str, str]:
         model_version=str(getattr(report, "model_version", "") or ""),
         asof=now.date().isoformat(),
     )
+    if report.technical is not None:
+        row["close_date"] = str(getattr(report.technical, "close_date", "") or "")
     if report.technical is not None:
         ind = report.technical.indicators
         row.update(technical_signal=report.technical.signal, close=_num(ind.get("close")),
@@ -193,64 +198,80 @@ def has_peer_read(report) -> bool:
     return peers is not None and peers.verdict != "unknown"
 
 
-def _local_day(moment: datetime):
-    """The calendar day of the once-per-day rule (config/pipeline.yaml)."""
-    zone = ZoneInfo(load_pipeline_config()["dedupe_timezone"])
-    return moment.astimezone(zone).date()
+@dataclass(frozen=True)
+class SnapshotResult:
+    """What record() did: "recorded", "exists", "session_open" or "no_close"."""
+
+    status: str
+    close_date: str = ""
+    existing: str = ""  # recorded_at of the snapshot that stays
+    path: Path | None = None
+
+    @property
+    def recorded(self) -> bool:
+        return self.status == "recorded"
+
+    def reason(self) -> str:
+        return {
+            "recorded": "recorded",
+            "exists": f"already recorded for the close of {self.close_date} "
+                      f"(recorded_at {self.existing})",
+            "session_open": f"the session of {self.close_date} is still open: no close yet",
+            "no_close": "no closing price",
+        }[self.status]
 
 
-def _recorded_that_day(symbol: str, day, path: Path, store_dir: Path) -> str | None:
-    """`recorded_at` of a live snapshot of this symbol on `day`, or None."""
+def _recorded_for(symbol: str, close_date: str, model_version: str, path: Path,
+                  store_dir: Path) -> str | None:
+    """`recorded_at` of the live snapshot of this close and model, or None."""
     if snapshot_store.active(store_dir):
         frame = snapshot_store.load(store_dir, source=snapshot_store.LIVE_RUN)
-        stamps = frame.loc[frame["ticker"] == symbol, "recorded_at"].unique()
+        rows = snapshot_store.long_to_wide(frame[frame["ticker"] == symbol])
     elif path.exists():
         with path.open(newline="", encoding="utf-8") as fh:
-            stamps = [r["recorded_at"] for r in csv.DictReader(fh) if r.get("symbol") == symbol]
+            rows = [r for r in csv.DictReader(fh) if r.get("symbol") == symbol]
     else:
-        stamps = []
-    for stamp in stamps:
-        moment = datetime.fromisoformat(str(stamp))
-        if moment.tzinfo is None:
-            moment = moment.replace(tzinfo=timezone.utc)
-        if _local_day(moment) == day:
-            return str(stamp)
+        rows = []
+    config = load_pipeline_config()
+    for row in sorted(rows, key=lambda r: r["recorded_at"]):
+        if (row.get("model_version") or "") != model_version:
+            continue  # another model is another series
+        stored = row.get("close_date") or inferred_close_date(
+            symbol, datetime.fromisoformat(row["recorded_at"]), config).isoformat()
+        if stored == close_date:
+            return row["recorded_at"]
     return None
 
 
-def recorded_today(symbol: str, path: Path | None = None, now: datetime | None = None,
-                   store_dir: Path | None = None) -> str | None:
-    """`recorded_at` of today's snapshot of `symbol`, or None."""
-    store_dir = Path(store_dir) if store_dir is not None else snapshot_store.STORE_DIR
-    path = Path(path) if path is not None else SNAPSHOT_PATH
-    with history_lock():
-        return _recorded_that_day(symbol, _local_day(now or clock.now(timezone.utc)),
-                                  path, store_dir)
-
-
 def record(report, path: Path | None = None, now: datetime | None = None,
-           store_dir: Path | None = None) -> Path | None:
+           store_dir: Path | None = None) -> SnapshotResult:
     """Append this report to the long store once migrated, else to the wide CSV.
 
-    One snapshot per symbol per day: a second one returns None and writes nothing.
+    One snapshot per (symbol, date of the close used, model version): the first
+    stays. Without a finished close nothing is recorded.
 
     A store that cannot be written raises StoreUnavailable (an OSError) with the
     fix, which research.py and serve.py report without failing the run.
     """
     run_mode.refuse_in_replay("signal_snapshots.record")
     store_dir = Path(store_dir) if store_dir is not None else snapshot_store.STORE_DIR
+    technical = report.technical
+    close_date = str(getattr(technical, "close_date", "") or "")
+    if not close_date:
+        return SnapshotResult("no_close")
+    if technical.session_open:
+        return SnapshotResult("session_open", close_date)
     with history_lock():
         row = snapshot_row(report, now)
-        moment = datetime.fromisoformat(row["recorded_at"])
-        if moment.tzinfo is None:  # as _recorded_that_day reads a stored one
-            moment = moment.replace(tzinfo=timezone.utc)
-        if _recorded_that_day(row["symbol"], _local_day(moment),
-                              Path(path) if path is not None else SNAPSHOT_PATH, store_dir):
-            return None
+        existing = _recorded_for(row["symbol"], close_date, row["model_version"],
+                                 Path(path) if path is not None else SNAPSHOT_PATH, store_dir)
+        if existing:
+            return SnapshotResult("exists", close_date, existing)
         if snapshot_store.active(store_dir):
             frame = snapshot_store.wide_to_long([row], snapshot_store.LIVE_RUN,
                                                 lambda r: r.get("model_version", ""))
-            return snapshot_store.append(frame, store_dir)
+            return SnapshotResult("recorded", close_date,
+                                  path=snapshot_store.append(frame, store_dir))
         path = Path(path) if path is not None else SNAPSHOT_PATH
         path.parent.mkdir(parents=True, exist_ok=True)
         new_file = not path.exists()
@@ -265,7 +286,7 @@ def record(report, path: Path | None = None, now: datetime | None = None,
                 _widen(path, header)
         _append_row(path, COLUMNS,
                     {**row, "schema_version": CSV_SCHEMA_VERSION}, new_file)
-        return path
+        return SnapshotResult("recorded", close_date, path=path)
 
 
 def load_rows(path: Path | None = None,

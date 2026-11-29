@@ -57,7 +57,7 @@ it needs or stops with the reason; it never fills in a guess.
 | 3b Portfolio | built | Weekly values from the broker statement, M2 against `IWDE.AS`, correlations |
 | 3c Allocation rules | built | Walk-forward against the index and equal weight, deflated Sharpe ratio |
 | 3d Factor decomposition | built | Kenneth French developed-market factors, weekly |
-| 3e Desk note | planned | HTML to PDF |
+| 3e Desk note | built | `desk_note.py runs/DATE`: HTML and PDF, percentages only |
 
 ```powershell
 python pipeline.py --portfolio-only   # data check, performance, tests; writes no history
@@ -470,6 +470,8 @@ portfolio/
   performance.py        weekly values, returns, M2, listing checks
   allocation.py         allocation rules walked forward
   french.py, factors.py, factor_stage.py   factor decomposition
+  forward.py            frozen weights followed forward
+  note_data.py, desk_note.py   the desk note
   thesis_check.py       exit levels against the last close
   stage.py, run.py      the stages and the order of a run
   run_index.py          index.html of a run
@@ -483,7 +485,7 @@ common/
   console.py            console output that survives unprintable characters
 config/settings.py      credentials and allowlist loading
 config/scoring.yaml     model version, leg weights, every flows and breadth threshold
-config/pipeline.yaml    exchange calendars, allocation settings, once-per-day rule
+config/pipeline.yaml    exchange calendars, allocation settings
 pipeline.py             the weekly pipeline
 capture.py              record and replay a report's inputs
 serve.py                local web UI, stdlib http.server + SSE

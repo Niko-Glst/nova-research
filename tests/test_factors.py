@@ -154,7 +154,6 @@ class TestStage:
 
         marks = pd.Series(dtype=float) if estimated is None else estimated(fridays)
         return factor_stage.run(book, returns, marks,
-                                {f"S{i}": 1.0 for i in range(len(currencies))},
                                 pd.Timestamp("2026-04-10"), history, daily, series)
 
     def test_a_dollar_listing_needs_no_exchange_rate(self):
@@ -181,17 +180,17 @@ class TestStage:
         assert result["holdings"]["S2"]["status"].startswith("not computed")
         assert result["holdings_tested"] == 2
         assert result["bonferroni_alpha"] == pytest.approx(0.025)
-        assert result["current_mix"]["left_out"] == ["S2"]
+        assert result["not_converted"] == ["S2"]
         assert "S0" in factor_stage.table(result)
         page = run_index._factors(result)
         assert "Bonferroni" in page and "not computed" in page
 
-    def test_the_mix_shows_no_alpha_and_alphas_carry_an_error(self):
+    def test_no_history_of_todays_mix_and_alphas_carry_an_error(self):
         result = self._run(["USD", "EUR"])
-        assert "alpha" not in result["current_mix"]
+        assert "current_mix" not in result and "mix" not in factor_stage.table(result)
         assert result["book"]["alpha"]["standard_error_times_52"] > 0
         page = run_index._factors(result)
-        assert "not shown (hindsight)" in page and "&plusmn;" in page and "(ETF)" in page
+        assert "mix" not in page and "&plusmn;" in page and "(ETF)" in page
         assert "value - growth" in page and "sector or country" in page
 
     def test_weeks_resting_on_an_estimate_are_left_out_at_both_ends(self):

@@ -14,8 +14,11 @@ import pandas as pd
 import pytest
 
 from agents.strategy_agent import moving_average_crossover
-from backtests import market_data, signal_weights as sw, signals, walk_forward as wf
+from backtests import market_data, signals
+from backtests import signal_weights as sw
+from backtests import walk_forward as wf
 from backtests.backtest_engine import run_backtest
+from tests.snapshot_helpers import closed
 
 
 def _ohlcv(n=900, seed=0, drift=0.0004) -> pd.DataFrame:
@@ -270,11 +273,12 @@ class TestSnapshots:
         from agents import signal_snapshots
 
         report = SimpleNamespace(symbol="AAPL", verdict="mixed", score=0.07, confidence=1.0,
-                                 technical=None, fundamental=None, sentiment=None,
+                                 technical=closed(), fundamental=None, sentiment=None,
                                  insider=SimpleNamespace(signal="bearish", buy_count=0,
                                                          sell_count=16, net_value=-1.8e8))
         path = tmp_path / "signals.csv"
         for day in (20, 21):  # one snapshot per symbol per day
+            report.technical = closed(f"2026-10-{day}")
             signal_snapshots.record(report, path, datetime(2026, 10, day, 12, tzinfo=timezone.utc))
         lines = path.read_text(encoding="utf-8").splitlines()
         assert len(lines) == 3 and lines[0].startswith("recorded_at,symbol")

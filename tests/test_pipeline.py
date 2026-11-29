@@ -151,7 +151,8 @@ def writers(monkeypatch):
                         lambda report, *a, **k: written.reports.append(report.symbol))
     monkeypatch.setattr(signal_snapshots, "has_peer_read", lambda report: report.peers)
     monkeypatch.setattr(signal_snapshots, "record",
-                        lambda report: written.snapshots.append(report.symbol) or True)
+                        lambda report: written.snapshots.append(report.symbol)
+                        or signal_snapshots.SnapshotResult("recorded"))
     return written
 
 
@@ -222,7 +223,7 @@ class TestRun:
         def record(report):
             if report.symbol == "BBB":
                 raise OSError("locked")
-            return True
+            return signal_snapshots.SnapshotResult("recorded")
 
         monkeypatch.setattr(signal_snapshots, "record", record)
         result = _run(tmp_path)
@@ -231,12 +232,14 @@ class TestRun:
         assert "snapshot AAA.AS" in result.manifest["written"]
 
     def test_no_peers_and_an_existing_snapshot_are_named(self, tmp_path, writers, monkeypatch):
-        monkeypatch.setattr(signal_snapshots, "record", lambda report: None)
-        monkeypatch.setattr(signal_snapshots, "recorded_today", lambda symbol: "earlier")
+        monkeypatch.setattr(
+            signal_snapshots, "record",
+            lambda report: signal_snapshots.SnapshotResult("exists", "2026-11-27", "earlier"))
         result = _run(tmp_path, lambda s: _report(s, peers=s == "BBB"))
         research = result.manifest["research"]
         assert research["AAA.AS"]["snapshot"] == "not recorded: no peer comparison"
-        assert research["BBB"]["snapshot"] == "already existed (recorded_at earlier)"
+        assert research["BBB"]["snapshot"] == (
+            "already recorded for the close of 2026-11-27 (recorded_at earlier)")
 
     def test_replaying_a_run_capture_cannot_write_history(self, tmp_path, writers):
         result = _run(tmp_path, dry_run=True)

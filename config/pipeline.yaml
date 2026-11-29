@@ -1,7 +1,7 @@
-# Settings of pipeline.py and the once-per-day snapshot rule. Not part of the
+# Settings of pipeline.py and the exchange calendars. Not part of the
 # scoring model (config/scoring.yaml), so a change here needs no model bump.
 
-# The calendar day of the once-per-day snapshot rule.
+# The calendar day that names a run folder.
 dedupe_timezone: Europe/Amsterdam
 
 # More than this many finished sessions without a price is stale: the run stops.
@@ -17,6 +17,7 @@ book_max_age_days: 7
 benchmark:
   symbol: IWDE.AS
   currency: EUR
+  name: MSCI World, EUR-hedged
 
 # Stage 3c. Changing the window, the rebalance, the cost or a rule and running
 # again is another variant tried: raise trials_declared and never lower it.

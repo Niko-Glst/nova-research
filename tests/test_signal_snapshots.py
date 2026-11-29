@@ -9,6 +9,7 @@ from types import MappingProxyType, SimpleNamespace
 import pytest
 
 from agents import flow_analyst, signal_snapshots
+from tests.snapshot_helpers import closed
 
 NOW = datetime(2026, 10, 21, 12, 0, tzinfo=timezone.utc)
 OLD_COLUMNS = signal_snapshots.COLUMNS[:25]  # the header before the flow columns
@@ -16,7 +17,7 @@ OLD_COLUMNS = signal_snapshots.COLUMNS[:25]  # the header before the flow column
 
 def _report(flows=None):
     return SimpleNamespace(symbol="TEST", verdict="mixed", score=0.1, confidence=0.9,
-                           technical=None, fundamental=None, sentiment=None, insider=None,
+                           technical=closed(), fundamental=None, sentiment=None, insider=None,
                            flows=flows)
 
 

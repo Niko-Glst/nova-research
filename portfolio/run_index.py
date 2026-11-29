@@ -80,6 +80,14 @@ def _versus(value) -> str:
     return "&ndash;" if value is None else f"{value:.2f}"
 
 
+def _hidden(tested: dict) -> str:
+    names = tested.get("not_shown") or []
+    if not names:
+        return ""
+    return (f"Counted as tried but not shown, since applying it to the past would be "
+            f"hindsight: {_e(', '.join(names))}. ")
+
+
 def _allocation(tested: dict | None, fx_note: str) -> str:
     if not tested:
         return ""
@@ -95,7 +103,7 @@ def _allocation(tested: dict | None, fx_note: str) -> str:
                 f"<td>{m['max_drawdown']:.1%}</td>{extra}</tr>")
 
     rows = "".join(row(
-        name + (" (hindsight weights)" if m["hindsight"] else ""), m,
+        name, m,
         f"<td>{m['turnover_per_year']:.1f}</td><td>{m['active_sharpe']:.2f}</td>"
         f"<td>{m['deflated_sharpe']:.2f}</td>"
         f"<td>{_versus(m['deflated_sharpe_vs_equal'])}</td><td>{m['p_value']:.2f}</td>")
@@ -115,7 +123,8 @@ def _allocation(tested: dict | None, fx_note: str) -> str:
         f"{head}<p>{tested['out_of_sample_weeks']} out-of-sample weeks, {_e(tested['start'])} "
         f"to {_e(tested['end'])}, {tested['negative_rate_weeks']} of them with a negative ECB "
         f"rate (this moves the Sharpe ratios). {tested['trials']} variants tried; with so few, "
-        "alike ones, the deflation is weak. The holdings tested are the ones held today, "
+        "alike ones, the deflation is weak. "
+        f"{_hidden(tested)} The holdings tested are the ones held today, "
         f"chosen with hindsight. {_e(fx_note)}</p>"
         "<table><thead><tr><th>Rule</th><th>Return a year</th><th>Volatility</th>"
         "<th>Sharpe</th><th>Worst fall</th><th>Turnover a year</th><th>Sharpe above index</th>"
@@ -141,10 +150,9 @@ def _factors(result: dict | None) -> str:
                     f"({r.get('weeks', 0)} weeks)</td></tr>")
         betas = "".join(f"<td>{b['value']:+.2f}<br><small>p {b['p']:.3f}</small></td>"
                         for b in r["betas"].values())
-        alpha = r.get("alpha")
-        shown = "not shown (hindsight)" if alpha is None else (
-            f"{alpha['times_52']:+.1%} &plusmn; {alpha['standard_error_times_52']:.1%}"
-            f"<br><small>p {alpha['p']:.3f}</small>")
+        alpha = r["alpha"]
+        shown = (f"{alpha['times_52']:+.1%} &plusmn; {alpha['standard_error_times_52']:.1%}"
+                 f"<br><small>p {alpha['p']:.3f}</small>")
         short = " <small>(below the 52-week minimum)</small>" if r.get("below_minimum") else ""
         period = f"<br><small>{_e(r.get('start'))} to {_e(r.get('end'))}</small>"
         return (f"<tr><td>{_e(name)}</td><td>{r['weeks']}{short}{period}</td><td>{shown}</td>"
@@ -152,7 +160,6 @@ def _factors(result: dict | None) -> str:
 
     rows = row("book (actual)", result["book"])
     rows += row("book without estimated weeks", result["book_without_estimates"])
-    rows += row("today's mix (hindsight)", result["current_mix"])
     rows += "".join(row(s + (" (ETF)" if r.get("type") == "etf" else ""), r)
                     for s, r in result["holdings"].items())
     level = result["bonferroni_alpha"]
@@ -164,11 +171,7 @@ def _factors(result: dict | None) -> str:
         f"{result['book_weeks_after_factor_data']} later week(s) of the book are not in it. "
         f"The book has {result['book_estimated_weeks']} estimated week(s) in the window. "
         f"Weeks dropped for missing factor values: {result['weeks_dropped_missing']}.{bar} "
-        "Today's mix is rebalanced weekly to today's weights, without costs or cash, over the "
-        f"weeks all holdings exist (limited by {_e(result['current_mix']['window_limited_by'])})."
-        f" Left out of the mix for want of an exchange rate: "
-        f"{_e(', '.join(result['current_mix']['left_out']) or 'none')}. A rate missing on a "
-        "holiday is carried for at most 7 days."
+        " A rate missing on a holiday is carried for at most 7 days."
         " The book's EUR values use Yahoo exchange rates and are converted to USD with FRED's, "
         "which leaves a small error. European listings close before US ones. The risk-free rate "
         "here is French's US T-bill, not the ECB rate of M2.</p>"
@@ -181,6 +184,28 @@ def _factors(result: dict | None) -> str:
         "<th>Value (value - growth)</th><th>Profitability (robust - weak)</th>"
         "<th>Investment (careful - aggressive)</th><th>Momentum</th><th>Adj. R2 (R2)</th></tr></thead>"
         f"<tbody>{rows}</tbody></table><p><a href=\"factors.csv\">All figures</a>.</p>")
+
+
+def _forward(result: dict | None) -> str:
+    if not result:
+        return ""
+    head = "<h2>Today's weights, followed forward</h2>"
+    if "frozen_close" not in result:
+        return f"{head}<p>{_e(result['status'])}</p>"
+    notes = []
+    if result.get("book_changed"):
+        notes.append("The book has changed since the weights were frozen.")
+    if result.get("missing"):
+        notes.append(f"No price for {', '.join(result['missing'])}: the return covers "
+                     f"{result['covered_weight']:.0%} of the weight, renormalised.")
+    if result["status"] == "ok":
+        body = (f"From the close of {result['frozen_close']} to that of {result['end']}: "
+                f"{result['weights_return']:+.1%}, against {result['benchmark_return']:+.1%} "
+                f"for {result['benchmark']} (EUR-hedged; the weights are not).")
+    else:
+        body = f"Frozen on the close of {result['frozen_close']}: {result['status']}."
+    return (f"{head}<p>{_e(body)} Bought once and held: no trades, cash or costs. "
+            f"{_e(' '.join(notes))}</p>")
 
 
 def _allocation_of(manifest: dict) -> str:
@@ -214,5 +239,6 @@ def render_index(manifest: dict) -> str:
         f"Model {_e(manifest['model_version'])}. Research output, not financial advice.</p>"
         f"{_list('Errors', manifest['errors'])}{_portfolio(manifest.get('portfolio'))}"
         f"{_allocation_of(manifest)}"
-        f"{_factors((manifest.get('portfolio') or {}).get('factors'))}{table}"
+        f"{_factors((manifest.get('portfolio') or {}).get('factors'))}"
+        f"{_forward((manifest.get('portfolio') or {}).get('forward'))}{table}"
         f"{_list('Warnings', manifest['warnings'])}</main></body></html>")

@@ -12,6 +12,7 @@ import pytest
 from agents import sec_edgar
 from backtests import market_data
 from common.files import atomic_write, atomic_write_text, retry_on_lock
+from tests.snapshot_helpers import closed
 
 
 def test_a_failed_write_leaves_the_old_file_whole(tmp_path):
@@ -85,7 +86,7 @@ class TestLockedFiles:
         monkeypatch.setattr(os, "replace", replace_once_locked)
         monkeypatch.setattr("common.files.time.sleep", lambda s: None)
         report = SimpleNamespace(symbol="META", verdict="mixed", score=0.08, confidence=1.0,
-                                 technical=None, fundamental=None, sentiment=None,
+                                 technical=closed(), fundamental=None, sentiment=None,
                                  insider=None, flows=None, model_version="3.0.0")
         signal_snapshots.record(report, path, store_dir=tmp_path / "long")
         rows = signal_snapshots.load_rows(path, store_dir=tmp_path / "long")

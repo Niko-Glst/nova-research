@@ -422,9 +422,10 @@ def _write_locked(report: research_report.ResearchReport) -> None:
                   file=sys.stderr)
             return
         try:  # build the point-in-time signal history; never fail the run over it
-            if signal_snapshots.record(report) is None:
-                print(f"{report.symbol}: not added to the track record (already recorded "
-                      "today).", file=sys.stderr)
+            result = signal_snapshots.record(report)
+            if not result.recorded:
+                print(f"{report.symbol}: not added to the track record ({result.reason()}).",
+                      file=sys.stderr)
         except Exception as exc:
             print(f"{report.symbol}: signal snapshot not saved -- {type(exc).__name__}: {exc}",
                   file=sys.stderr)

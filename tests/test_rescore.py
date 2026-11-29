@@ -45,7 +45,8 @@ def _breadth() -> ba.BreadthRead:
 @pytest.fixture
 def live_report(monkeypatch):
     monkeypatch.setattr(ta_analyst, "analyze", lambda *a, **k: ta_analyst.TechnicalRead(
-        symbol="TEST", indicators={"close": 10.0}, signal="neutral", notes=""))
+        symbol="TEST", indicators={"close": 10.0}, signal="neutral", notes="",
+        close_date="2026-10-21"))
     monkeypatch.setattr(research_report.fa_analyst, "analyze", lambda *a, **k: FundamentalRead(
         symbol="TEST", metrics={}, signal="overvalued", notes=""))
     monkeypatch.setattr(sentiment_analyst, "analyze", lambda *a, **k: sentiment_analyst.SentimentRead(

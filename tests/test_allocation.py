@@ -104,7 +104,9 @@ class TestEvaluate:
         result = self._evaluate(_returns(200) + 0.01)
         assert result["rules"][allocation.EQUAL]["deflated_sharpe"] > 0.95
         assert not result["weights"] and result["negative_rate_weeks"] > 0
-        assert result["rules"][allocation.CURRENT]["hindsight"] is True
+        assert allocation.CURRENT not in result["rules"] and result["trials"] == 4
+        assert allocation.CURRENT not in result["series"]
+        assert result["not_shown"] == [allocation.CURRENT]
 
     def test_a_passing_rule_shows_its_weights(self):
         # A bar of 0 opens the gate: the only path that shows a weight.

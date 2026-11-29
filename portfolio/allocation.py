@@ -21,7 +21,8 @@ PERIODS = 52
 EQUAL, INVERSE_VOL, SHARPE, CURRENT = ("equal weight", "inverse volatility",
                                        "sharpe weighted", "current weights")
 RULES = (EQUAL, INVERSE_VOL, SHARPE, CURRENT)
-# Today's weights applied to the past were chosen knowing it.
+# Today's weights applied to the past were chosen knowing it: counted as a variant
+# tried, never reported.
 HINDSIGHT = (CURRENT,)
 
 
@@ -168,6 +169,8 @@ def evaluate(returns: pd.DataFrame, benchmark: pd.Series, risk_free: pd.Series,
 
     results, shown = {}, {}
     for number, rule in enumerate(rules):
+        if rule in HINDSIGHT:
+            continue
         run = runs[rule]
         series = run["returns"]
         dsr = stats.deflated_sharpe(active[rule].to_numpy(), sharpes, PERIODS)
@@ -183,16 +186,17 @@ def evaluate(returns: pd.DataFrame, benchmark: pd.Series, risk_free: pd.Series,
                          "deflated_sharpe": float(dsr), "p_value": difference.p_value,
                          "deflated_sharpe_vs_equal": against_equal,
                          "turnover_per_year": run["turnover_per_year"],
-                         "fallbacks": run["fallbacks"], "hindsight": rule in HINDSIGHT,
+                         "fallbacks": run["fallbacks"],
                          "passes": passes}
-        if passes and rule not in HINDSIGHT:
+        if passes:
             shown[rule] = run["latest"]
     asof = [annual_rate[:day].iloc[-1] for day in index]
     first = next(iter(runs.values()))
     return {"status": "tested", "out_of_sample_weeks": weeks, "start": str(index[0].date()),
             "end": str(index[-1].date()), "trials": len(rules),
+            "not_shown": [r for r in rules if r in HINDSIGHT],
             "negative_rate_weeks": int(sum(r < 0 for r in asof)),
             "benchmark": describe(bench, rf), "rules": results, "weights": shown,
             "entered": first["entered"], "rebalanced": first["rebalanced"],
-            "series": {**{r: runs[r]["returns"] for r in rules},
+            "series": {**{r: runs[r]["returns"] for r in results},
                                                     "benchmark": bench}}

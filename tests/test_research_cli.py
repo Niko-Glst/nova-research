@@ -10,6 +10,7 @@ import pytest
 
 import research
 from agents import fa_analyst, research_report
+from agents.signal_snapshots import SnapshotResult
 
 
 def _report(peer_verdict: str | None = "cheap") -> research_report.ResearchReport:
@@ -31,7 +32,7 @@ def run(monkeypatch):
 
     monkeypatch.setattr(research.research_report, "analyze", analyze)
     monkeypatch.setattr(research.research_report, "format_report", lambda report: "text")
-    monkeypatch.setattr(research.signal_snapshots, "record", lambda r: state.recorded.append(r) or True)
+    monkeypatch.setattr(research.signal_snapshots, "record", lambda r: state.recorded.append(r) or SnapshotResult("recorded"))
     return state
 
 

@@ -1,4 +1,4 @@
-"""The factor stage: the book, today's mix and each holding against the factors."""
+"""The factor stage: the book and each holding against the factors."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def _usd_returns(closes: pd.Series, currency: str, fridays: pd.DatetimeIndex,
     return None if rates is None else factors.to_usd(returns, rates)
 
 
-def run(book: Book, book_returns: pd.Series, estimated: pd.Series, weights: dict[str, float],
+def run(book: Book, book_returns: pd.Series, estimated: pd.Series,
         end: pd.Timestamp, history: Callable, daily_factors: Callable = french.fetch_daily,
         series: Callable = fred.fetch_fred_series) -> dict:
     """`book_returns` are the book's weekly EUR returns up to `end`."""
@@ -55,7 +55,7 @@ def run(book: Book, book_returns: pd.Series, estimated: pd.Series, weights: dict
     covered = fridays[fridays <= weekly.index[-1]]
     start = (covered[0] - timedelta(days=14)).date().isoformat()
 
-    holdings, columns, unsupported = {}, {}, []
+    holdings, unsupported = {}, []
     for position in book.positions:
         returns = _usd_returns(history(position.symbol, start), position.currency, covered,
                                series)
@@ -64,19 +64,7 @@ def run(book: Book, book_returns: pd.Series, estimated: pd.Series, weights: dict
             holdings[position.symbol] = {
                 "status": f"not computed: no FRED series for {position.currency}", "weeks": 0}
             continue
-        columns[position.symbol] = returns
         holdings[position.symbol] = {**factors.regress(returns, weekly), "type": position.type}
-
-    mix = {"status": "not computed: no holding has prices", "weeks": 0}
-    limits = None
-    if columns:
-        table = pd.DataFrame(columns).dropna()
-        held = pd.Series({s: weights[s] for s in table.columns})
-        held = held / held.sum()  # cash left out; rebalanced weekly, without costs
-        mix = factors.regress((table * held).sum(axis=1), weekly)
-        # Weights chosen today, applied to the past: its alpha is hindsight. Not shown.
-        mix.pop("alpha", None)
-        limits = max(columns, key=lambda s: columns[s].index[0])
 
     rates = usd_rates("EUR", pd.date_range(book_returns.index[0] - timedelta(days=7), end,
                                            freq="W-FRI"), series)
@@ -96,7 +84,6 @@ def run(book: Book, book_returns: pd.Series, estimated: pd.Series, weights: dict
         "book": factors.regress(actual, weekly),
         # Shown beside the book even when short: the p-values then say how little it shows.
         "book_without_estimates": factors.regress(clean, weekly, factors.FLOOR_WEEKS),
-        "current_mix": {**mix, "window_limited_by": limits, "left_out": unsupported},
         "holdings": holdings, "holdings_tested": tested,
         "bonferroni_alpha": BONFERRONI_LEVEL / tested if tested else None,
         "not_converted": unsupported,
@@ -107,16 +94,15 @@ def table(result: dict) -> str:
     """One CSV row per subject."""
     rows = {"book (actual)": result["book"],
             "book without estimated weeks": result["book_without_estimates"],
-            "current mix (hindsight)": result["current_mix"], **result["holdings"]}
+            **result["holdings"]}
     out = []
     for name, r in rows.items():
         row = {"subject": name, "status": r["status"], "weeks": r.get("weeks")}
         if r["status"] == "ok":
-            alpha = r.get("alpha")
-            if alpha:
-                row.update(alpha_a_year=alpha["times_52"],
-                           alpha_standard_error_a_year=alpha["standard_error_times_52"],
-                           alpha_p=alpha["p"])
+            alpha = r["alpha"]
+            row.update(alpha_a_year=alpha["times_52"],
+                       alpha_standard_error_a_year=alpha["standard_error_times_52"],
+                       alpha_p=alpha["p"])
             row["adjusted_r_squared"] = r["adjusted_r_squared"]
             for factor, beta in r["betas"].items():
                 row[f"beta_{factor}"] = beta["value"]
