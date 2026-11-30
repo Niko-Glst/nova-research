@@ -108,6 +108,16 @@ US0378331005: {symbol: AAPL, currency: USD}
 
 Runs are written to `runs/` and reports to `reports/`, both gitignored.
 
+### What-if simulations
+
+Separately, `python whatif.py` writes private what-if simulations of your own
+book under `data/book/` (never part of a run or desk note: applying today's
+weights to the past is hindsight). It also shows how the holdings move together
+and each one's part of the risk. With your own limits in
+`data/book/risk_limits.yaml` (`max_fall: 0.25`, `max_day_loss: 0.04`, as shares)
+it shows how often today's mix would have broken them. The book must be at most
+31 days old.
+
 ---
 
 ## What it does

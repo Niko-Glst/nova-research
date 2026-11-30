@@ -125,3 +125,14 @@ def test_a_failed_freeze_is_a_warning_not_a_failed_run(monkeypatch):
                         Path("unused"), manifest)
     assert manifest["complete"] and not manifest["errors"]
     assert "not frozen" in manifest["warnings"][0]
+
+
+def test_a_replay_never_reads_the_live_weights(tmp_path, monkeypatch):
+    live = tmp_path / "live.yaml"
+    live.write_text("frozen_close: 2026-11-27", encoding="utf-8")
+    monkeypatch.setattr(forward, "PATH", live)
+    assert forward.load()["frozen_close"]
+    with run_mode.replaying():
+        with pytest.raises(ValueError, match="no frozen weights"):
+            forward.load()
+        assert forward.load(live)["frozen_close"]  # a named copy is read

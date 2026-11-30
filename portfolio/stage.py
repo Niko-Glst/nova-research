@@ -133,9 +133,16 @@ def check_statement(book: Book, trades: pd.DataFrame, cash: pd.DataFrame,
 
 
 def check_balances(cash: pd.DataFrame, broker: pd.DataFrame, days) -> None:
-    """Our running cash must be the broker's own balance on every Friday."""
+    """Our running cash must be the broker's own balance on every Friday. Cash
+    in a currency the broker states no balance for cannot be checked: it stops."""
     for day in days:
         upto = broker[broker["day"] <= day]
+        moved = cash[cash["day"] <= day].groupby("currency")["amount"].sum()
+        unstated = sorted(c for c, v in moved.items()
+                          if abs(v) > CASH_TOLERANCE and c not in set(upto["currency"]))
+        if unstated:
+            raise StageError(f"cash on {day.date()} in {', '.join(unstated)} has no balance "
+                             "on the statement")
         for currency, rows in upto.groupby("currency"):
             ours = cash.loc[(cash["day"] <= day) & (cash["currency"] == currency), "amount"].sum()
             theirs = rows["balance"].iloc[-1]
@@ -152,9 +159,9 @@ def _todays_weights(book: Book, instruments: dict, closes: dict, fx: dict,
     for p in book.positions:
         isin = next(i for i, e in instruments.items() if e.get("symbol") == p.symbol)
         currency, series = closes[isin]
-        worth = p.quantity * performance._asof(series, end, p.symbol)
+        worth = p.quantity * performance.value_asof(series, end, p.symbol)
         if currency != "EUR":
-            worth /= performance._asof(fx[currency], end, currency)
+            worth /= performance.value_asof(fx[currency], end, currency)
         weights[p.symbol] = worth / today
     return weights
 
@@ -223,7 +230,7 @@ def run(book: Book, now: datetime, config: dict, instruments_path: Path | None =
     returns = performance.weekly_returns(values)
     benchmark = config["benchmark"]["symbol"]  # accumulating: its price holds the dividends
     bench_close = bars(benchmark, start)["Close"]
-    bench = pd.Series({day: performance._asof(bench_close, day, benchmark) for day in days})
+    bench = pd.Series({day: performance.value_asof(bench_close, day, benchmark) for day in days})
     bench = bench.pct_change().dropna()
     annual = rate((first - timedelta(days=14)).date())
     risk_free = performance.weekly_risk_free(annual, days[1:])
@@ -235,7 +242,7 @@ def run(book: Book, now: datetime, config: dict, instruments_path: Path | None =
     negative_weeks = 0
     for day in days:
         by_currency = cash[cash["day"] <= day].groupby("currency")["amount"].sum()
-        total = sum(v if c == "EUR" else v / performance._asof(fx[c], day, c)
+        total = sum(v if c == "EUR" else v / performance.value_asof(fx[c], day, c)
                     for c, v in by_currency.items() if abs(v) > 0.005)
         negative_weeks += total < -1.0
     rules = {
@@ -258,7 +265,7 @@ def run(book: Book, now: datetime, config: dict, instruments_path: Path | None =
     if len(returns) < max(WINDOWS):
         out.warnings.append(f"{len(returns)} usable weeks, fewer than {max(WINDOWS)}")
 
-    tested = None
+    tested, weights = None, None
     if history is not None:
         # A failure here is stated; the value, M2 and correlations stand.
         try:
@@ -277,6 +284,10 @@ def run(book: Book, now: datetime, config: dict, instruments_path: Path | None =
         try:
             decomposition = factor_test(book, returns, values["estimated"], end, history)
             out.files["factors.csv"] = factor_stage.table(decomposition)
+            skipped = sorted(s for s, h in decomposition.get("holdings", {}).items()
+                             if h["status"].startswith("not computed"))
+            if skipped:
+                out.warnings.append(f"factors not computed for: {', '.join(skipped)}")
         except Exception as exc:  # noqa: BLE001 -- shown as not computed, never filled in
             decomposition = {"status": f"not computed: {type(exc).__name__}: {exc}"}
             out.warnings.append(f"factors {decomposition['status']}")
@@ -284,7 +295,7 @@ def run(book: Book, now: datetime, config: dict, instruments_path: Path | None =
     followed = None
     if history is not None:
         try:
-            out.weights = _todays_weights(book, instruments, closes, fx, values, end)
+            out.weights = weights or _todays_weights(book, instruments, closes, fx, values, end)
             out.frozen_close = str(end.date())
             frozen = forward.load(forward_path)
             if frozen is not None:

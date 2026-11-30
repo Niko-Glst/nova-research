@@ -160,6 +160,22 @@ class TestContent:
                       "no holdings table", "The factor exposure was not computed"):
             assert words in page, words
 
+    def test_a_holding_without_a_factor_test_is_named(self, tmp_path):
+        manifest = _manifest()
+        manifest["portfolio"]["factors"]["holdings"]["BBB"] = {
+            "status": "not computed: BBB: no price history at EUR 4,321", "weeks": 0}
+        page = _page(tmp_path, manifest=manifest)
+        assert "Holdings without a factor test: BBB: BBB: no price history" in page
+        assert "4,321" not in page
+
+    def test_the_windows_carry_the_run_s_own_figures(self, tmp_path):
+        manifest = _manifest()
+        manifest["portfolio"]["m2"][0].update(m2=0.1234, book_return=0.2345,
+                                              benchmark_return=0.3456)
+        text = _text(_page(tmp_path, manifest=manifest))
+        for figure in ("+12.3%", "+23.4%", "+34.6%"):
+            assert figure in text, figure
+
     def test_a_followed_return_is_shown_as_percentages(self, tmp_path):
         manifest = _manifest()
         manifest["portfolio"]["forward"] = {

@@ -30,10 +30,16 @@ def is_session(day: date, calendar: dict) -> bool:
     return day.weekday() < 5 and day not in {_as_date(h) for h in calendar["holidays"]}
 
 
+def close_time(day: date, calendar: dict) -> time:
+    """The day's closing time: the early one on a listed half day."""
+    early = {_as_date(d): t for d, t in calendar.get("early_closes", {}).items()}
+    return time.fromisoformat(early.get(day, calendar["close"]))
+
+
 def last_finished_day(calendar: dict, now: datetime) -> date:
     """The latest calendar day whose session could have closed by `now`."""
     local = now.astimezone(ZoneInfo(calendar["timezone"]))
-    close = time.fromisoformat(calendar["close"])
+    close = close_time(local.date(), calendar)
     return local.date() if local.time() >= close else local.date() - timedelta(days=1)
 
 

@@ -94,7 +94,6 @@ def snapshot_row(report, now: datetime | None = None) -> dict[str, str]:
     )
     if report.technical is not None:
         row["close_date"] = str(getattr(report.technical, "close_date", "") or "")
-    if report.technical is not None:
         ind = report.technical.indicators
         row.update(technical_signal=report.technical.signal, close=_num(ind.get("close")),
                    sma_50=_num(ind.get("sma_50")), sma_200=_num(ind.get("sma_200")),

@@ -45,9 +45,9 @@ def weekly_eur_returns(closes: dict[str, tuple[str, pd.Series]], fx: dict[str, p
             if daily.empty or day < daily.index[0]:
                 values.append(np.nan)
                 continue
-            price = performance._asof(daily, day, symbol)
+            price = performance.value_asof(daily, day, symbol)
             if currency != "EUR":
-                price /= performance._asof(fx[currency], day, f"EUR{currency}")
+                price /= performance.value_asof(fx[currency], day, f"EUR{currency}")
             values.append(price)
         columns[symbol] = pd.Series(values, index=fridays)
     prices = pd.DataFrame(columns)

@@ -199,6 +199,11 @@ def _factor_section(data: RunData) -> str:
     holdings = (
         f"<p>Holdings: {result['holdings_tested']} alphas tested, so only a p below "
         f"{level:.4f} counts. Passing: {'; '.join(passed) or 'none'}.</p>" if level else "")
+    skipped = [f"{s}: {h['status'].removeprefix('not computed: ')}"
+               for s, h in result["holdings"].items() if h["status"] != "ok"]
+    if skipped:
+        holdings += (f"<p>Holdings without a factor test: "
+                     f"{_e(scrub('; '.join(skipped), data.amounts))}.</p>")
     return (head + text + table + stable + holdings
             + "<p>The alpha of a sector or country fund (an ETF) is a bet on that sector or "
             "country which these six factors do not capture; it is not skill in selection. The "

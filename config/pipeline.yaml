@@ -33,6 +33,9 @@ allocation:
 
 # Per Yahoo suffix ("" is a US listing): local closing time and full-day
 # holidays. Entered from the exchanges' published calendars; check each year.
+# `early_closes` (half days) hold only dates and times read on the exchange's own
+# page; an exchange without them keeps its usual closing time every day.
+# Not covered: Euronext (its page gave no closing time, read 2026-11-30).
 exchanges:
   "":
     timezone: America/New_York
@@ -41,6 +44,8 @@ exchanges:
                2026-06-19, 2026-07-03, 2026-09-07, 2026-11-26, 2026-12-25,
                2027-01-01, 2027-01-18, 2027-02-15, 2027-03-26, 2027-05-31,
                2027-06-18, 2027-07-05, 2027-09-06, 2027-11-25, 2027-12-24]
+    # https://www.nyse.com/markets/hours-calendars (read 2026-11-30)
+    early_closes: {2026-11-27: "13:00", 2026-12-24: "13:00", 2027-11-26: "13:00"}
   ".AS":
     timezone: Europe/Amsterdam
     close: "17:30"
@@ -59,6 +64,10 @@ exchanges:
                2026-08-31, 2026-12-25, 2026-12-28, 2027-01-01, 2027-03-26,
                2027-03-29, 2027-05-03, 2027-05-31, 2027-08-30, 2027-12-27,
                2027-12-28]
+    # https://www.londonstockexchange.com/equities-trading/business-days
+    # (read 2026-11-30): the closing process starts at 12:30.
+    early_closes: {2026-12-24: "12:30", 2026-12-31: "12:30", 2027-12-24: "12:30",
+                   2027-12-31: "12:30"}
   # Exchange rates (weekdays; Yahoo daily bars).
   "=X":
     timezone: Europe/London

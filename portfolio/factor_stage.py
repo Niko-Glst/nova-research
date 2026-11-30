@@ -27,14 +27,14 @@ def usd_rates(currency: str, fridays: pd.DatetimeIndex, series: Callable) -> pd.
     daily = series(f"FRED:{name}")["Close"]
     daily = daily if usd_per else 1.0 / daily
     # The scale of pence cancels in returns.
-    return pd.Series({day: performance._asof(daily, day, name) for day in fridays
+    return pd.Series({day: performance.value_asof(daily, day, name) for day in fridays
                       if day >= daily.index[0]})
 
 
 def _usd_returns(closes: pd.Series, currency: str, fridays: pd.DatetimeIndex,
                  series: Callable) -> pd.Series | None:
     """Weekly USD returns from daily dividend-adjusted closes in `currency`."""
-    values = {day: performance._asof(closes, day, "price") for day in fridays
+    values = {day: performance.value_asof(closes, day, "price") for day in fridays
               if day >= closes.index[0]}
     returns = pd.Series(values).pct_change().dropna()
     if currency == "USD":
@@ -46,7 +46,14 @@ def _usd_returns(closes: pd.Series, currency: str, fridays: pd.DatetimeIndex,
 def run(book: Book, book_returns: pd.Series, estimated: pd.Series,
         end: pd.Timestamp, history: Callable, daily_factors: Callable = french.fetch_daily,
         series: Callable = fred.fetch_fred_series) -> dict:
-    """`book_returns` are the book's weekly EUR returns up to `end`."""
+    """`book_returns` are the book's weekly EUR returns up to `end`.
+
+    A holding whose dividend-adjusted history cannot be had is shown as not
+    computed and left out of the family of tests; the book and the other holdings
+    stand, as the book's returns come from the unadjusted closes. (A holding with
+    no price bars at all stops the portfolio stage before this one.) A failure of
+    the factor files or the exchange rates fails the whole decomposition.
+    """
     daily, source = daily_factors()
     fridays = pd.date_range(end - pd.DateOffset(years=YEARS), end, freq="W-FRI")
     weekly, dropped = factors.weekly_factors(daily, fridays)
@@ -57,8 +64,14 @@ def run(book: Book, book_returns: pd.Series, estimated: pd.Series,
 
     holdings, unsupported = {}, []
     for position in book.positions:
-        returns = _usd_returns(history(position.symbol, start), position.currency, covered,
-                               series)
+        try:
+            closes = history(position.symbol, start)
+            if closes.empty:
+                raise ValueError(f"{position.symbol}: no price history")
+        except (ValueError, OSError) as exc:  # no usable data, or the request failed
+            holdings[position.symbol] = {"status": f"not computed: {exc}", "weeks": 0}
+            continue
+        returns = _usd_returns(closes, position.currency, covered, series)
         if returns is None:
             unsupported.append(position.symbol)
             holdings[position.symbol] = {

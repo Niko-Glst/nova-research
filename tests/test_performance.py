@@ -268,6 +268,11 @@ class TestStatementGuards:
         broker = pd.DataFrame({"day": [day], "currency": ["EUR"], "balance": [12.0]})
         with pytest.raises(stage.StageError, match="on the statement"):
             stage.check_balances(cash, broker, [day])
+        with pytest.raises(stage.StageError, match="USD has no balance"):
+            stage.check_balances(cash.assign(currency="USD"), broker, [day])
+        # Cents left behind need no balance row.
+        stage.check_balances(cash.assign(currency="USD", amount=0.01),
+                             broker.iloc[:0], [day])
 
     @pytest.mark.parametrize("value, shown", [(0, "0"), (1, "1"), (True, "yes"), (False, "NO")])
     def test_a_count_is_not_a_yes_or_no(self, value, shown):

@@ -5,8 +5,9 @@ portfolio, and how its output is graded. This file is the contract: each stage
 lists what it reads and what it writes. Code follows it phase by phase; a
 phase starts only after the owner's OK on the previous one.
 
-Status (2026-11-29): P0, P1a, P1b and P3a-e built; P2 done except shortened
-sessions (deferred); P4 deferred. Nothing exists as code unless marked
+Status (2026-11-29): P0, P1a, P1b and P3a-e built; P2 done; shortened
+sessions are in the calendars for NYSE and LSE (not Euronext, and not in the
+scoring model's volume rule); P4 deferred. Nothing exists as code unless marked
 **built** or listed here.
 
 ## 1. Why a pipeline
@@ -215,6 +216,9 @@ investment, momentum), in USD, from the two daily files on the allowlist.
 - **Subjects:** the book's actual weekly returns and each holding over up to 5
   years of dividend-adjusted closes. At least 52 weeks, else "not enough
   history". Today's mix is not regressed: that would be its hindsight history.
+  A holding whose adjusted history cannot be had is "not computed", named in a
+  warning and left out of the family of tests; the others stand. (A holding with
+  no price bars at all still stops the portfolio stage.)
 - **Estimates:** the book is also regressed without the weeks whose value rests
   on an estimate (either end of the week), shown beside it even below 52 weeks
   (20 at least) and marked so.
@@ -250,6 +254,20 @@ kept local.
 - The appendix holds a self-check against the draft desk-note criteria of
   section 4; a failed check stops the note.
 - Only a complete run without errors is written up; not a dry run.
+
+### 3f. What-if simulations (owner, 2026-11-29)
+
+It also shows correlations, each holding's share of the mix's variance and, with
+private limits (`data/book/risk_limits.yaml`), how often today's mix broke a
+daily loss limit and how often a drawn year breaks a fall limit, read both as
+a fall on the way and as the year's end. Daily figures mix closing hours, so
+they are approximate. A book older than 31 days is refused.
+
+`whatif.py`, run by hand, never by the pipeline, desk note or evals. It writes a
+private page under `data/book/simulations/`: the same deposits put into
+`IWDE.AS` or into today's mix, that mix bought 1, 3 and 5 years ago, and a year
+ahead by block bootstrap. Because it applies today's weights to the past, which
+no report may do, it says on the page that this is hindsight.
 
 ## 4. Evals: grading the output
 

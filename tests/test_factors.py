@@ -11,6 +11,7 @@ import pandas as pd
 import pytest
 
 from portfolio import factor_stage, factors, french, run_index
+from portfolio.stage import StageError
 
 HEADER = "This file was created for a test.\n\nMissing data are -99.99.\n\n"
 
@@ -134,7 +135,7 @@ def _series_of(symbol):
 
 
 class TestStage:
-    def _run(self, currencies, series=_series_of, estimated=None):
+    def _run(self, currencies, series=_series_of, estimated=None, wrap=None):
         book = SimpleNamespace(positions=[
             SimpleNamespace(symbol=f"S{i}", currency=c, type="etf" if i else "stock")
             for i, c in enumerate(currencies)])
@@ -144,7 +145,8 @@ class TestStage:
         def history(symbol, start):
             index = pd.bdate_range(start, "2026-04-17")
             walk = np.random.default_rng(int(symbol[1:])).normal(0, 0.01, len(index))
-            return pd.Series(100 * np.cumprod(1 + walk), index=index)
+            closes = pd.Series(100 * np.cumprod(1 + walk), index=index)
+            return closes if wrap is None else wrap(symbol, start, closes)
 
         def daily():
             index = pd.bdate_range("2019-01-01", "2026-03-31")
@@ -202,6 +204,38 @@ class TestStage:
         result = self._run(["USD"], estimated=estimated)
         assert result["book"]["weeks"] - result["book_without_estimates"]["weeks"] == 2
         assert result["book_without_estimates"]["below_minimum"] is False
+
+    @pytest.mark.parametrize("failure", ["raises", "request", "empty"])
+    def test_one_holding_without_history_does_not_cost_the_others(self, failure):
+        def broken(symbol, start, fine):
+            if symbol != "S1":
+                return fine
+            if failure == "request":
+                raise ConnectionError("S1: request failed")
+            if failure == "raises":
+                raise StageError("S1: no dividend-adjusted prices")
+            return fine.iloc[:0]
+
+        result = self._run(["USD", "USD", "USD"], wrap=broken)
+        assert result["status"] == "ok" and result["book"]["status"] == "ok"
+        assert result["holdings"]["S1"]["status"].startswith("not computed: S1:")
+        assert result["holdings_tested"] == 2
+        assert result["bonferroni_alpha"] == pytest.approx(0.025)
+        assert "not computed" in factor_stage.table(result)
+
+    def test_a_real_fault_in_one_holding_is_not_swallowed(self):
+        def broken(symbol, start, fine):
+            raise KeyError(symbol)
+
+        with pytest.raises(KeyError):
+            self._run(["USD"], wrap=broken)
+
+    def test_a_failing_exchange_rate_fails_the_whole_decomposition(self):
+        def series(symbol):
+            raise ValueError("no rates")
+
+        with pytest.raises(ValueError, match="no rates"):
+            self._run(["EUR"], series)
 
     def test_a_failure_is_shown(self):
         assert "not computed: x" in run_index._factors({"status": "not computed: x"})

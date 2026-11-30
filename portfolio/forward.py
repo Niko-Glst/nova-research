@@ -24,6 +24,10 @@ PATH = ROOT_DIR / "data" / "book" / "forward_weights.yaml"
 
 
 def load(path: Path | None = None) -> dict | None:
+    """The frozen weights, None when none were frozen. A replay must name the
+    run's own copy: the live file is of another moment."""
+    if path is None and run_mode.is_replaying():
+        raise ValueError("the capture holds no frozen weights")
     path = Path(path or PATH)
     if not path.exists():
         return None
@@ -52,8 +56,8 @@ def freeze(frozen_close, weights: dict[str, float], currencies: dict[str, str],
 
 
 def _in_eur(closes: pd.Series, currency: str, day: pd.Timestamp, fx: dict) -> float:
-    price = performance._asof(closes, day, "price")
-    return price if currency == "EUR" else price / performance._asof(fx[currency], day, currency)
+    price = performance.value_asof(closes, day, "price")
+    return price if currency == "EUR" else price / performance.value_asof(fx[currency], day, currency)
 
 
 def measure(frozen: dict, benchmark: dict, held: dict[str, float],

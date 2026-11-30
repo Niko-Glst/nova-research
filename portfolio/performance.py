@@ -44,7 +44,7 @@ def fridays(end, count: int) -> pd.DatetimeIndex:
     return pd.date_range(end=pd.Timestamp(end).normalize(), periods=count, freq="W-FRI")
 
 
-def _asof(series: pd.Series, day: pd.Timestamp, what: str) -> float:
+def value_asof(series: pd.Series, day: pd.Timestamp, what: str) -> float:
     """The latest value on or before `day`, no older than a week."""
     upto = series[:day].dropna()
     if upto.empty or day - upto.index[-1] > MAX_PRICE_AGE:
@@ -116,7 +116,7 @@ def weekly_book(trades: pd.DataFrame, cash: pd.DataFrame, days: pd.DatetimeIndex
             return amount
         if currency not in fx:
             raise PerformanceError(f"no exchange rate for {currency}")
-        return amount / _asof(fx[currency], day, f"EUR{currency}")
+        return amount / value_asof(fx[currency], day, f"EUR{currency}")
 
     rows, previous = [], None
     for day in days:
@@ -131,7 +131,7 @@ def weekly_book(trades: pd.DataFrame, cash: pd.DataFrame, days: pd.DatetimeIndex
                 raise PerformanceError(f"{isin}: a negative position on {day.date()}")
             if isin in closes:
                 currency, series = closes[isin]
-                worth = to_eur(quantity * _asof(series, day, isin), currency, day)
+                worth = to_eur(quantity * value_asof(series, day, isin), currency, day)
                 if series[:day].dropna().index[-1] < day:
                     older.append(isin)
             elif isin in estimate:
@@ -190,7 +190,7 @@ def weekly_returns(book: pd.DataFrame) -> pd.Series:
 def weekly_risk_free(annual_percent: pd.Series, days: pd.DatetimeIndex) -> pd.Series:
     """exp(r/52) - 1 per week: r, the last rate published up to that Friday, is a
     continuously compounded spot rate."""
-    return pd.Series({day: math.expm1(_asof(annual_percent, day, "risk-free rate") / 100 / 52)
+    return pd.Series({day: math.expm1(value_asof(annual_percent, day, "risk-free rate") / 100 / 52)
                       for day in days}, dtype=float)
 
 

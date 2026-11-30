@@ -16,6 +16,10 @@ class ReplayWriteError(RuntimeError):
     """Something tried to write persistent history during a replay."""
 
 
+def is_replaying() -> bool:
+    return _replaying
+
+
 def refuse_in_replay(what: str) -> None:
     if _replaying:
         raise ReplayWriteError(f"Refused during replay: {what} would write fake history.")
