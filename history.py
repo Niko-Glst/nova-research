@@ -42,6 +42,10 @@ def _rescore(args: argparse.Namespace) -> int:
     missing = Counter(r.original_model for r in results if not r.rescored)
     print(f"Model {MODEL_VERSION}: {len(rows)} recorded run(s); {written} rescored now, "
           f"{skipped} already rescored, {sum(missing.values())} lack the inputs.")
+    partial = sum(1 for r in results if r.rescored and r.unreported_legs)
+    if partial:
+        print(f"  {partial} rescored without the macro leg, which runs before 7.0.0 "
+              f"did not store.")
     for original, count in sorted(missing.items()):
         print(f"  {count} run(s) under model {original}: no raw flow inputs "
               f"(recorded before 2.0.0); shown as a version break in the reports index.")
@@ -192,7 +196,7 @@ def _settle(args: argparse.Namespace) -> int:
         print("  Nothing settled yet: the first horizon is 1 week after each entry.")
     for r in table.itertuples():
         hit = "-" if r.hit_rate != r.hit_rate else f"{r.hit_rate:.0%}"
-        print(f"  {r.verdict:<12}{r.horizon:<4}{r.calls:>4} call(s)  mean excess "
+        print(f"  {r.model_version:<12}{r.verdict:<12}{r.horizon:<4}{r.calls:>4} call(s)  mean excess "
               f"{r.mean_excess:+.1%}  median {r.median_excess:+.1%}  right {hit}")
     for call in calls:
         if call.note:

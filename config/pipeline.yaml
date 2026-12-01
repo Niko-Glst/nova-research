@@ -19,6 +19,24 @@ benchmark:
   currency: EUR
   name: MSCI World, EUR-hedged
 
+# The macro backdrop (agents/macro.py), scored by config/scoring.yaml. Each figure
+# is in percent; older than max_age_days it is shown as unknown. Monthly figures
+# are dated the first of their month and published some weeks after it ends.
+macro:
+  - {label: "US policy rate (effective)", source: fred, series: DFF, max_age_days: 10,
+     prior_months: 6}
+  - {label: "US 2-year yield", source: fred, series: DGS2, max_age_days: 10}
+  - {label: "US 10-year yield", source: fred, series: DGS10, max_age_days: 10}
+  - {label: "US 10-year minus 2-year", source: fred, series: T10Y2Y, max_age_days: 10}
+  - {label: "US inflation, year on year", source: fred, series: CPIAUCSL,
+     transform: year_on_year, max_age_days: 80}
+  - {label: "US unemployment", source: fred, series: UNRATE, max_age_days: 80}
+  - {label: "US high-yield spread", source: fred, series: BAMLH0A0HYM2, max_age_days: 10}
+  - {label: "ECB deposit rate", source: ecb, series: FM/D.U2.EUR.4F.KR.DFR.LEV,
+     max_age_days: 10}
+  - {label: "Euro area inflation, year on year", source: ecb,
+     series: HICP/M.U2.N.000000.4D0.ANR, max_age_days: 80}
+
 # Stage 3c. Changing the window, the rebalance, the cost or a rule and running
 # again is another variant tried: raise trials_declared and never lower it.
 allocation:

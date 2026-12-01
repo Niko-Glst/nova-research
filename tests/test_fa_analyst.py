@@ -266,9 +266,9 @@ class TestClassify:
         assert cheap == "undervalued"
         assert expensive != "undervalued"
 
-    def test_no_data_reads_fair(self):
+    def test_no_data_reads_unknown(self):
         signal, _ = fa._classify({}, None)
-        assert signal == "fair"
+        assert signal == "unknown"
 
     def test_high_leverage_counts_against(self):
         _, reasons = fa._classify({"debt_to_equity": 350.0}, None)

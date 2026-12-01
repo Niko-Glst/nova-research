@@ -23,7 +23,7 @@ python pipeline.py --portfolio-only          # a portfolio: performance and test
  Yahoo, SEC EDGAR, news, ECB, FRED           (allowlisted in config/)
                  |
                  v
- agents/        six analysts -> score, thesis, SWOT -> one report per stock
+ agents/        seven analysts -> score, thesis, SWOT -> one report per stock
                  |                                          |
                  |                      reports/ and the signal history
                  v                      (one snapshot per symbol per day)
@@ -122,7 +122,7 @@ it shows how often today's mix would have broken them. The book must be at most
 
 ## What it does
 
-Six analysts run independently, each producing a stance and the reasoning
+Seven analysts run independently, each producing a stance and the reasoning
 behind it. Their verdicts are combined into one weighted score, and a leg that
 cannot be computed contributes nothing rather than counting as neutral — absence
 of data is not evidence of balance.
@@ -135,6 +135,7 @@ of data is not evidence of balance.
 | Insider | 0.6 | SEC Form 4 | Open-market buys and sells, separated from compensation |
 | Sentiment | 0.4 | Finnhub, Reddit | Recency-weighted news score, coverage-volume change |
 | Flows | 0.4 | yfinance, SEC EDGAR | Net share issuance (Fama-French, from 10-K share counts, buyback flag checked against SEC); S&P 500 trend and volatility (systematic funds' setting); the stock's Yang-Zhang volatility ratio. Options open interest shown, not scored |
+| Macro | 0.4 | FRED, ECB | US yield curve, high-yield spread and policy rate; inflation (euro area for euro listings, else US). Untested thresholds; the same for every ticker, so it moves all verdicts together |
 
 Each report also reads the S&P 500's last move against the move VIX implied
 (VIX/16, the one-day move priced at the previous close). Within 1x is noise; a

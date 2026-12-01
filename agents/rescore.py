@@ -24,7 +24,7 @@ from dataclasses import dataclass
 
 from agents import breadth_analyst as ba
 from agents import flow_analyst as fl
-from agents import research_report
+from agents import macro, research_report
 
 # Raw inputs the current flows leg needs, by part.
 FLOW_INPUTS = {
@@ -50,6 +50,9 @@ class Rescore:
     verdict: str = ""
     flows_signal: str = ""
     missing: tuple[str, ...] = ()  # inputs the run lacks; non-empty means not rescored
+    # Legs the row stores nothing for, left out of the score. Such a result is the
+    # older leg set under today's weights, not a read by the current model.
+    unreported_legs: tuple[str, ...] = ()
 
     @property
     def rescored(self) -> bool:
@@ -122,9 +125,26 @@ def rescore_row(row: dict[str, str], model_version: str | None = None) -> Rescor
         return Rescore(**base, missing=missing)
 
     stances = {leg: row.get(column) or None for leg, column in LEG_SIGNALS.items()}
+    # Before 6.0.0 a read without any figure was stored as "fair". These four stored
+    # columns are only a stand-in for "had figures": a row cannot say it is a fund, so
+    # a fund row that stored its own figures keeps its old stance, and a stock read
+    # "fair" on peer metrics the row does not store (P/B, EV/EBITDA) is left out.
+    if (_major(original) < 6 and stances.get("fundamental") == "fair"
+            and not any(row.get(name) for name in
+                        ("forward_pe", "trailing_pe", "revenue_growth", "profit_margin"))):
+        stances["fundamental"] = None
     flow = flows_score(row)
     stances["flows"] = fl.stance_from_score(flow)
     stances["breadth"] = breadth_stance(row)
+    # Before 7.0.0 no macro figures were stored; today's are not filled in, since
+    # monthly figures are dated before they were published and are revised.
+    unreported: tuple[str, ...] = ()
+    if _major(original) < 7:
+        unreported = ("macro",)
+    else:
+        inputs = {name: _num(row.get(f"macro_{name}")) for name in
+                  ("curve", "hy_spread", "policy_rate", "policy_rate_prior", "inflation")}
+        stances["macro"] = macro.evaluate(inputs)[0]
     weighted, weight = 0.0, 0.0
     for leg, stance in stances.items():
         value = research_report._stance_value(stance)
@@ -141,4 +161,5 @@ def rescore_row(row: dict[str, str], model_version: str | None = None) -> Rescor
         verdict = "negative"
     else:
         verdict = "mixed"
-    return Rescore(**base, score=score, verdict=verdict, flows_signal=stances["flows"])
+    return Rescore(**base, score=score, verdict=verdict, flows_signal=stances["flows"],
+                   unreported_legs=unreported)

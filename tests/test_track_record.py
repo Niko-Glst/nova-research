@@ -5,6 +5,7 @@ Hand-made prices only; nothing here touches the network.
 
 from __future__ import annotations
 
+import dataclasses
 import math
 from datetime import date
 
@@ -101,6 +102,16 @@ class TestSettle:
 
         calls = tr.settle([_row("BESI.AS", "2026-09-04T19:30:00+00:00")], broken)
         assert calls[0].note == "No price history for the stock."
+
+    def test_summary_never_pools_model_versions(self):
+        rows = [_row("BESI.AS", "2026-09-04T19:30:00+00:00", "positive"),
+                _row("META", "2026-09-04T19:30:00+00:00", "positive")]
+        calls = tr.settle(rows, _loader)
+        calls = [dataclasses.replace(calls[0], model_version="6.0.0"),
+                 dataclasses.replace(calls[1], model_version="")]
+        week = tr.summary(calls).query("horizon == '1W'")
+        assert sorted(week["model_version"]) == ["6.0.0", "unversioned"]
+        assert week["calls"].tolist() == [1, 1]
 
     def test_summary_by_verdict_and_horizon(self):
         rows = [_row("BESI.AS", "2026-09-04T19:30:00+00:00", "positive"),

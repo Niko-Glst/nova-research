@@ -162,6 +162,21 @@ def _run(tmp_path, analyze=_report, check=None, **options):
 
 
 class TestRun:
+    def test_one_macro_read_for_every_analysis(self, tmp_path, writers):
+        reads, seen = [], []
+
+        def analyze(symbol, macro_figures=None):
+            seen.append(macro_figures)
+            return _report(symbol)
+
+        def read_macro():
+            reads.append(1)
+            return [{"label": "Rate", "series": "DFF", "value": 4.0, "date": "2026-11-27",
+                     "note": ""}]
+
+        _run(tmp_path, analyze=analyze, read_macro=read_macro)
+        assert len(reads) == 1 and len(seen) == 2 and seen[0] is seen[1] is not None
+
     def test_a_complete_run(self, tmp_path, writers):
         result = _run(tmp_path)
         manifest = json.loads((result.folder / "manifest.json").read_text(encoding="utf-8"))

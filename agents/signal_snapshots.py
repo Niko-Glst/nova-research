@@ -62,6 +62,12 @@ COLUMNS = (
     "market_move_multiple", "market_move_tier", "market_move_partial",
     # Added 2026-11-29: the session the close belongs to; the key of a snapshot.
     "close_date",
+    # Added 2026-11-30 with model 6.0.0: a fund and its ratios to the world funds.
+    "quote_type", "fund_pe_relative", "fund_pb_relative", "fund_ps_relative",
+    "macro_signal", "macro_curve", "macro_curve_date", "macro_hy_spread",
+    "macro_hy_spread_date", "macro_policy_rate", "macro_policy_rate_date",
+    "macro_policy_rate_prior", "macro_policy_rate_prior_date", "macro_inflation",
+    "macro_inflation_date", "macro_inflation_region",
 )
 
 # The wide CSV is schema 1; the long parquet store (agents/snapshot_store.py)
@@ -103,7 +109,13 @@ def snapshot_row(report, now: datetime | None = None) -> dict[str, str]:
         row.update(fundamental_signal=report.fundamental.signal,
                    forward_pe=_num(m.get("forward_pe")), trailing_pe=_num(m.get("trailing_pe")),
                    revenue_growth=_num(m.get("revenue_growth")),
-                   profit_margin=_num(m.get("profit_margin")))
+                   profit_margin=_num(m.get("profit_margin")),
+                   quote_type=str(getattr(report.fundamental, "quote_type", "") or ""))
+        peers = getattr(report.fundamental, "peer_comparison", None)
+        if getattr(peers, "index_reference", False):
+            row.update(fund_pe_relative=_num(peers.relative.get("trailing_pe")),
+                       fund_pb_relative=_num(peers.relative.get("price_to_book")),
+                       fund_ps_relative=_num(peers.relative.get("price_to_sales")))
     if report.sentiment is not None:
         s = report.sentiment
         row.update(sentiment_signal=s.signal, news_score=_num(s.news_score),
@@ -124,6 +136,11 @@ def snapshot_row(report, now: datetime | None = None) -> dict[str, str]:
             row.update(breadth_ratio=_num(r.ratio), breadth_position=_num(r.position),
                        breadth_ma_turn=_num(r.ma_turn),
                        breadth_trend_slope=_num(r.trend_slope))
+    leg = getattr(report, "macro_read", None)
+    if leg is not None:
+        row.update(macro_signal=leg.signal, macro_inflation_region=leg.region)
+        for name, value in leg.inputs.items():
+            row[f"macro_{name}"] = value if name.endswith("_date") else _num(value)
     mm = getattr(report, "market_move", None)
     if mm is not None:
         row.update(market_move_session=mm.session.isoformat(), market_move=_num(mm.move),

@@ -19,6 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
+from agents import macro
 from backtests import walk_forward as stats
 from backtests.regression import _student_t_sf
 from common.files import atomic_write_text
@@ -392,10 +393,19 @@ def _appendix(data: RunData, checks: list[tuple[str, str, str]]) -> str:
         + _table(["Criterion", "Grade", "Reason"], rows) + latest)
 
 
+def _macro_section(data: RunData) -> str:
+    if not data.macro:
+        return "<h2>Macro backdrop</h2><p>This run held no macro figures.</p>"
+    return ("<h2>Macro backdrop</h2><p>Part of each verdict since model 7.0.0, with weight "
+            "0.4 and untested thresholds; it moves every holding the same way.</p>"
+            + macro.table_html(data.macro))
+
+
 def render(data: RunData) -> str:
     tests = difference_tests(data)
     title = f"The book vs 100% {data.benchmark['symbol']} ({data.benchmark['name']})"
-    sections = (_compared(data) + _performance(data, tests) + _factor_section(data)
+    sections = (_compared(data) + _performance(data, tests) + _macro_section(data)
+                + _factor_section(data)
                 + _allocation_section(data) + _forward_section(data) + _holdings_section(data)
                 + _caveats(data))
     ending = "<h2>Conclusion</h2><ul>" + "".join(

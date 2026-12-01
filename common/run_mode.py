@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 _replaying = False
+_recording = False
 
 
 class ReplayWriteError(RuntimeError):
@@ -18,6 +19,21 @@ class ReplayWriteError(RuntimeError):
 
 def is_replaying() -> bool:
     return _replaying
+
+
+def is_captured() -> bool:
+    """Recording or replaying a capture: every answer must go through the tape."""
+    return _replaying or _recording
+
+
+@contextmanager
+def recording() -> Iterator[None]:
+    global _recording
+    previous, _recording = _recording, True
+    try:
+        yield
+    finally:
+        _recording = previous
 
 
 def refuse_in_replay(what: str) -> None:

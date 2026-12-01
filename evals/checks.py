@@ -29,7 +29,7 @@ def numbers_match(report, text: str, params: dict) -> tuple[str, str]:
             if got is None:
                 return NOT_GRADED, f"no section to read {path} from"
             # No default: a misspelled path must be an ERROR, not a FAIL.
-            got = getattr(got, name)
+            got = got[name] if isinstance(got, dict) else getattr(got, name)
         if got is None or not math.isclose(got, want, rel_tol=1e-6, abs_tol=1e-9):
             wrong.append(f"{path} is {got}, should be {want}")
     if wrong:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from html import escape
 
-from agents import html_report
+from agents import html_report, macro
 
 
 def _e(value) -> str:
@@ -213,6 +213,12 @@ def _allocation_of(manifest: dict) -> str:
     return _allocation(figures.get("allocation"), figures.get("fx_note", ""))
 
 
+def _macro(figures: list | None) -> str:
+    if not figures:
+        return ""
+    return "<h2>Macro backdrop</h2>" + macro.table_html(figures)
+
+
 def render_index(manifest: dict) -> str:
     valuation = manifest.get("valuation")
     if manifest["errors"]:
@@ -240,5 +246,6 @@ def render_index(manifest: dict) -> str:
         f"{_list('Errors', manifest['errors'])}{_portfolio(manifest.get('portfolio'))}"
         f"{_allocation_of(manifest)}"
         f"{_factors((manifest.get('portfolio') or {}).get('factors'))}"
-        f"{_forward((manifest.get('portfolio') or {}).get('forward'))}{table}"
+        f"{_forward((manifest.get('portfolio') or {}).get('forward'))}"
+        f"{_macro(manifest.get('macro'))}{table}"
         f"{_list('Warnings', manifest['warnings'])}</main></body></html>")

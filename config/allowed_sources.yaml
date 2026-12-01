@@ -65,6 +65,14 @@ fred:
     # Owner 2026-11-10: German government bonds are Nova's risk-free rate. OECD
     # 10-year Bund yield, monthly average in % a year, published with a lag.
     - IRLTLT01DEM156N
+    # Owner 2026-11-30: the macro backdrop (agents/macro.py).
+    - DFF            # US effective federal funds rate
+    - DGS2           # US 2-year Treasury yield
+    - DGS10          # US 10-year Treasury yield
+    - T10Y2Y         # US 10-year minus 2-year
+    - CPIAUCSL       # US consumer prices
+    - UNRATE         # US unemployment rate
+    - BAMLH0A0HYM2   # US high-yield spread over Treasuries
 
 # ECB yield curve (owner 2026-11-10): the competition's risk-free rate is the German
 # government yield matching its 9-month length. No exact German 9-month series was
@@ -74,6 +82,13 @@ ecb:
   url: https://data-api.ecb.europa.eu/service/data/YC
   series:
     - B.U2.EUR.4F.G_N_A.SV_C_YM.SR_9M
+
+# ECB macro series (owner 2026-11-30), shown with a run and scored. No key.
+ecb_macro:
+  url: https://data-api.ecb.europa.eu/service/data
+  series:
+    - FM/D.U2.EUR.4F.KR.DFR.LEV    # deposit facility rate
+    - HICP/M.U2.N.000000.4D0.ANR   # euro area inflation, year on year
 
 # Kenneth R. French data library (added 2026-11-29, owner's approval): the
 # developed-market factors, daily, for the factor decomposition of the

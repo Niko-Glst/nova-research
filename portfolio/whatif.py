@@ -168,6 +168,16 @@ def daily_returns(levels: pd.DataFrame) -> pd.DataFrame:
     return levels.sort_index().ffill().pct_change(fill_method=None)
 
 
+def on_days(returns: pd.Series, days: pd.Index) -> pd.Series:
+    """Daily returns laid on a wider calendar. An added day after the first
+    figure is a closed market, so 0; before it there is still nothing."""
+    out = returns.reindex(days)
+    first = returns.first_valid_index()
+    if first is not None:
+        out[(out.index > first) & ~out.index.isin(returns.index)] = 0.0
+    return out
+
+
 def day_limits(returns: pd.DataFrame, weights: dict[str, float], max_day_loss: float) -> dict:
     """Days on which today's mix, or one holding, lost the limit or more. The
     closes are of different hours, so the figures for the mix are approximate."""

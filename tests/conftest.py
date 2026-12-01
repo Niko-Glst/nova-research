@@ -19,3 +19,14 @@ def isolated_history(tmp_path, tmp_path_factory, monkeypatch):
     monkeypatch.setattr(snapshot_store, "STORE_DIR", tmp_path / "snapshot_store")
     monkeypatch.setattr(signal_snapshots, "SNAPSHOT_PATH", tmp_path / "signals.csv")
     monkeypatch.setattr(signal_snapshots, "RESCORED_PATH", tmp_path / "rescored.csv")
+
+
+@pytest.fixture(autouse=True)
+def _no_macro_network(monkeypatch):
+    """No test reaches FRED or the ECB through the macro backdrop."""
+    from agents import macro
+
+    def offline(*args):
+        raise ConnectionError("no network in tests")
+
+    monkeypatch.setattr(macro, "_fetch", offline)

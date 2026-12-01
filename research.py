@@ -18,7 +18,7 @@ from collections.abc import Mapping
 from dataclasses import fields, is_dataclass
 from pathlib import Path
 
-from agents import fa_analyst, report_archive, research_report, signal_snapshots
+from agents import fa_analyst, macro, report_archive, research_report, signal_snapshots
 from common.tickers import valid_ticker
 from config.settings import ROOT_DIR
 
@@ -49,7 +49,7 @@ def _to_jsonable(value):
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="research.py",
-        description="Run the six analysts on a ticker, with risk, position size and a verdict.",
+        description="Run the seven analysts on a ticker, with risk, position size and a verdict.",
         epilog="Research output only -- not financial advice.",
     )
     parser.add_argument("symbols", nargs="+", help="Ticker symbol(s), e.g. AAPL MSFT")
@@ -170,6 +170,8 @@ def main(argv: list[str] | None = None) -> int:
 
     reports = []
     failed = False
+    # One backdrop for every symbol.
+    backdrop = macro.read()
 
     for symbol in args.symbols:
         try:
@@ -181,6 +183,7 @@ def main(argv: list[str] | None = None) -> int:
                 strict_allowlist=not args.any_news_source,
                 run_simulation=args.simulate,
                 ask_peers=ask_peers,
+                macro_figures=backdrop,
             )
         except Exception as exc:
             failed = True

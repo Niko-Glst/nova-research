@@ -49,6 +49,11 @@ def _market_move() -> implied_move.MarketMove:
                                    implied=0.012, multiple=-0.43, tier=implied_move.NOISE)
 
 
+def _macro(monkeypatch, signal: str) -> None:
+    monkeypatch.setattr(research_report.macro_leg, "analyze",
+                        lambda *a, **k: research_report.macro_leg.MacroRead(signal=signal))
+
+
 @pytest.fixture(autouse=True)
 def _no_live_flows(monkeypatch):
     """Flows, breadth and the market move fetch live data; tests fake them (legs unknown)."""
@@ -57,6 +62,7 @@ def _no_live_flows(monkeypatch):
     monkeypatch.setattr(implied_move, "analyze", lambda *a, **k: _market_move())
     monkeypatch.setattr(research_report.track_record, "for_symbol", lambda *a, **k: [])
     monkeypatch.setattr(research_report.risk_read, "analyze", lambda *a, **k: None)
+    _macro(monkeypatch, "unknown")
 
 
 def _insider(signal: str) -> insider_analyst.InsiderRead:
@@ -88,7 +94,8 @@ class TestStanceValues:
 
 class TestWeightedScoring:
     def _run(self, monkeypatch, technical, fundamental, sentiment, insider, flows="neutral",
-             breadth="neutral"):
+             breadth="neutral", macro="unknown"):
+        _macro(monkeypatch, macro)
         monkeypatch.setattr(flow_analyst, "analyze", lambda *a, **k: _flows(flows))
         monkeypatch.setattr(breadth_analyst, "analyze", lambda *a, **k: _breadth(breadth))
         monkeypatch.setattr(ta_analyst, "analyze", lambda *a, **k: _technical(technical))
@@ -105,7 +112,7 @@ class TestWeightedScoring:
 
     def test_unanimous_bullish(self, monkeypatch):
         report = self._run(monkeypatch, "bullish", "undervalued", "bullish", "bullish",
-                           "bullish", "bullish")
+                           "bullish", "bullish", macro="favourable")
         assert report.verdict == "positive"
         assert report.score == pytest.approx(1.0)
         assert report.confidence == pytest.approx(1.0)
@@ -125,7 +132,7 @@ class TestWeightedScoring:
     def test_flows_count_with_weight_0_4(self, monkeypatch):
         """Only flows has a direction: +0.4 / 3.7 = 0.11, not enough for a verdict."""
         assert research_report.WEIGHTS["flows"] == 0.4
-        assert sum(research_report.WEIGHTS.values()) == pytest.approx(3.7)
+        assert sum(research_report.WEIGHTS.values()) == pytest.approx(4.1)
         report = self._run(monkeypatch, "neutral", "fair", "neutral", "neutral", "bullish")
         assert report.score == pytest.approx(0.4 / 3.7, abs=1e-6)
         assert report.verdict == "mixed"
@@ -146,7 +153,7 @@ class TestWeightedScoring:
                            "neutral", "unknown")
         reported = 1.0 + 0.8 + 0.6 + 0.4 + 0.4  # every leg but breadth
         assert report.score == pytest.approx(1.0 / reported, abs=1e-6)
-        assert report.confidence == pytest.approx(reported / 3.7, abs=1e-6)
+        assert report.confidence == pytest.approx(reported / 4.1, abs=1e-6)
 
     def test_breadth_gets_the_fundamental_sector_and_cap(self, monkeypatch):
         seen = {}
@@ -187,8 +194,8 @@ class TestMissingAnalysts:
         monkeypatch.setattr(insider_analyst, "analyze", lambda *a, **k: _insider("unknown"))
 
         report = research_report.analyze("TEST")
-        # Only FA (1.0) and TA (0.8) reported, out of 3.7 total weight.
-        assert report.confidence == pytest.approx(1.8 / 3.7, abs=1e-6)
+        # Only FA (1.0) and TA (0.8) reported, out of 4.1 total weight.
+        assert report.confidence == pytest.approx(1.8 / 4.1, abs=1e-6)
         assert report.score == pytest.approx(1.0)
 
     def test_a_failing_analyst_is_recorded_not_raised(self, monkeypatch):

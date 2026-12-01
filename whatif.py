@@ -58,6 +58,8 @@ def load_limits(path: Path) -> dict[str, float]:
     if not path.exists():
         return {}
     limits = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    if not isinstance(limits, dict):
+        raise whatif.WhatIfError(f"{path.name}: write each limit as `name: share`")
     for name, value in limits.items():
         if name not in ("max_fall", "max_day_loss") or not isinstance(value, float) \
                 or not 0 < value < 1:
@@ -120,8 +122,8 @@ def collect(history=stage.fetch_total_return, rate=ecb.fetch_rate,
         proxy_daily = whatif.daily_returns(
             _eur_daily(closes_of_proxy, currency, fx)[:end].to_frame("proxy"))["proxy"]
         days = daily.index.union(proxy_daily.index)
-        daily = daily.reindex(days)
-        daily[symbol] = whatif.splice(daily[symbol], proxy_daily.reindex(days), switch)
+        daily = daily.apply(whatif.on_days, days=days)
+        daily[symbol] = whatif.splice(daily[symbol], whatif.on_days(proxy_daily, days), switch)
         used.append(f"{symbol}: {entry['proxy']} tot {entry['until']}")
 
     # Money in and out, in EUR, on the day it moved.

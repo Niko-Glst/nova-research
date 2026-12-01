@@ -12,6 +12,7 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
+import capture
 from agents import research_report
 from common import replay
 from evals.checks import CHECKS, FAIL, NOT_GRADED, PASS
@@ -41,7 +42,8 @@ def grade_case(case: Case, fixtures: Path = FIXTURES_DIR) -> list[dict]:
         # Not strict: a later code change may stop asking for something.
         with replay.replay(base, strict=False, overrides=case.overrides,
                            captured_at=case.captured_at):
-            report = research_report.analyze(manifest["symbol"], **manifest["arguments"])
+            report = research_report.analyze(manifest["symbol"],
+                                             **capture.replay_arguments(manifest))
             text = research_report.format_report(report)
     except Exception as exc:
         reason = f"{type(exc).__name__}: {exc}"[:200]

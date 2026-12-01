@@ -92,6 +92,7 @@ class PeerComparison:
     # symbol_metrics, not here. Defaulted, so it must follow the required fields.
     peer_values: dict[str, dict[str, float]] = field(default_factory=dict)
     is_custom: bool = False  # True when the peers were chosen for this company
+    index_reference: bool = False  # a fund against world index funds, not a niche
 
     def count(self, metric: str) -> int:
         """How many peers the median of this metric rests on."""
@@ -129,7 +130,7 @@ def peer_row(peers: PeerComparison, name: str, own: float, median_value: float) 
 class FundamentalRead:
     symbol: str
     metrics: dict[str, float]
-    signal: str  # "undervalued" / "overvalued" / "fair"
+    signal: str  # "undervalued" / "overvalued" / "fair" / "unknown"
     notes: str
     reasons: list[str] = field(default_factory=list)
     peer_comparison: PeerComparison | None = None
@@ -137,6 +138,8 @@ class FundamentalRead:
     sector: str = ""  # yfinance sector label (breadth_analyst groups stocks by it)
     quote_currency: str = "USD"  # main currency of the market cap and the price
     report_currency: str = "USD"  # currency of revenue, cash flow and book value
+    quote_type: str = ""  # yfinance quoteType, e.g. "EQUITY" or "ETF"
+    fund_profile: object = None  # fund_fundamentals.FundProfile for a fund
 
 
 def _normalize_key(text: str) -> str:
@@ -279,6 +282,7 @@ def extract_fundamentals(info: dict, symbol: str) -> dict[str, float]:
     out["_sector"] = info.get("sector") or ""
     out["_industry"] = info.get("industry") or ""
     out["_name"] = info.get("shortName") or symbol.strip().upper()
+    out["_quote_type"] = str(info.get("quoteType") or "")
     out["_data_notes"] = " ".join(data_notes)
     return out
 
@@ -602,6 +606,13 @@ def _classify(metrics: dict[str, float], peers: PeerComparison | None) -> tuple[
         elif peers.verdict == "in-line":
             reasons.append(f"Valuation is in line with {peers.niche} peers.")
 
+    judged = ("trailing_eps", "eps_growth_implied", "profit_margin", "revenue_growth",
+              "debt_to_equity")
+    if (all(metrics.get(name) is None for name in judged)
+            and (peers is None or peers.verdict == "unknown")):
+        reasons.append("No fundamental figures to judge.")
+        return "unknown", reasons
+
     if score >= 2:
         return "undervalued", reasons
     if score <= -2:
@@ -621,10 +632,26 @@ def analyze(
     """
     symbol = symbol.strip().upper()
     raw = fetch_fundamentals(symbol)
-    metrics = {**raw, **compute_ratios(raw)}
+    fund_profile = None
+    if raw.get("_quote_type") == "ETF":
+        # A fund has no earnings or niche of its own: only the look-through counts,
+        # and whatever company-like fields its info carries are left out.
+        from agents import fund_fundamentals  # it imports this module
 
-    peer_comparison = compare_to_peers(symbol, metrics, ask_peers) if include_peers else None
-    signal, reasons = _classify(metrics, peer_comparison)
+        fund = fund_fundamentals.read(symbol) if include_peers else None
+        metrics = dict(fund.metrics) if fund else {}
+        peer_comparison = fund.comparison if fund else None
+        fund_profile = fund.profile if fund else None
+        if fund:
+            signal, reasons = _classify({}, peer_comparison)
+        else:
+            signal = "unknown"
+            reasons = [("The shares in the fund were not looked up "
+                        "(comparison skipped).")]
+    else:
+        metrics = {**raw, **compute_ratios(raw)}
+        peer_comparison = compare_to_peers(symbol, metrics, ask_peers) if include_peers else None
+        signal, reasons = _classify(metrics, peer_comparison)
     if raw.get("_data_notes"):
         reasons.append(f"Data repaired: {raw['_data_notes']}")
     if raw.get("_currency_notes"):
@@ -650,4 +677,6 @@ def analyze(
         sector=str(raw.get("_sector") or ""),
         quote_currency=str(raw.get("_quote_currency") or "USD"),
         report_currency=str(raw.get("_report_currency") or "USD"),
+        quote_type=str(raw.get("_quote_type") or ""),
+        fund_profile=fund_profile,
     )

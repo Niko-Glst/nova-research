@@ -106,7 +106,7 @@ footer { margin-top: 34px; text-align: center; font-size: 12px; color: var(--mut
 <body><div class="wrap">
 <div class="brand">NIKOLAY GELSHTEIN</div>
 <h1>nova-research</h1>
-<p class="tagline">Six analysts, a falsifiable thesis, and a distribution of
+<p class="tagline">Seven analysts, a falsifiable thesis, and a distribution of
 outcomes. Research only &mdash; not advice.</p>
 
 <div class="card">
@@ -151,6 +151,7 @@ const STAGES = [
   ["insider",     "Insider"],
   ["flows",       "Flows"],
   ["breadth",     "Breadth"],
+  ["macro",       "Macro"],
   ["market",      "Market move vs VIX/16"],
   ["history",     "Past calls on this ticker"],
   ["simulation",  "Simulation"],

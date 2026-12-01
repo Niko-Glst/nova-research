@@ -92,7 +92,7 @@ def _valuation(book, check) -> dict:
 
 def _phase_a(book, manifest: dict, folder: Path, now: datetime, config: dict,
              analyze: Callable, check_data: Callable, portfolio: Callable | None,
-             research: bool) -> tuple[object, dict, object]:
+             research: bool, read_macro: Callable | None = None) -> tuple[object, dict, object]:
     reports, figures = {}, None
     with replay.record(folder / INPUTS, {"kind": "pipeline"}):
         holdings = {p.symbol: p.currency for p in book.positions}
@@ -106,11 +106,16 @@ def _phase_a(book, manifest: dict, folder: Path, now: datetime, config: dict,
                 figures = portfolio(book, now, config)
             except Exception as exc:  # noqa: BLE001 -- reported, and it stops the run
                 manifest["errors"].append(f"portfolio: {type(exc).__name__}: {exc}")
+        backdrop = None
+        if not manifest["errors"] and read_macro is not None:
+            # Inside the capture. Each figure fails on its own, as unknown.
+            backdrop = manifest["macro"] = read_macro()
         if not manifest["errors"] and research:
             for position in book.positions:
                 # Caught inside the capture, so the inputs are kept for diagnosis.
                 try:
-                    report = reports[position.symbol] = analyze(position.symbol)
+                    shared = {} if backdrop is None else {"macro_figures": backdrop}
+                    report = reports[position.symbol] = analyze(position.symbol, **shared)
                 except Exception as exc:  # noqa: BLE001 -- reported, and it stops the run
                     manifest["errors"].append(
                         f"{position.symbol}: analysis failed -- {type(exc).__name__}: {exc}")
@@ -189,6 +194,7 @@ def run(book_path=None, runs_dir: Path | None = None, reports_dir: Path | None =
         portfolio: Callable = stage.run,
         portfolio_only: bool = False,
         forward_path: Path | None = None,
+        read_macro: Callable | None = None,
         progress: Callable[[str], None] = lambda message: None) -> RunResult:
     if dry_run and portfolio_only:
         raise ValueError("--dry-run and --portfolio-only exclude each other")
@@ -238,7 +244,8 @@ def run(book_path=None, runs_dir: Path | None = None, reports_dir: Path | None =
                     stage.run, forward_path=folder / INPUTS / "forward_weights.yaml")
         progress("data check, portfolio and research (no history is written yet)")
         check, reports, figures = _phase_a(book, manifest, folder, now, config, analyze,
-                                           check_data, portfolio, not portfolio_only)
+                                           check_data, portfolio, not portfolio_only,
+                                           read_macro)
         if figures is not None:
             manifest["warnings"] += figures.warnings
             manifest["portfolio"] = figures.summary

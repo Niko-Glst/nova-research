@@ -15,18 +15,18 @@ from __future__ import annotations
 import html
 from dataclasses import dataclass
 
-from agents.fa_analyst import _PERCENT_METRICS
-from agents import breadth_analyst, currency, implied_move, position_strategy, track_record
+from agents import breadth_analyst, currency, implied_move, macro, position_strategy, track_record
 from agents.charts import (
-    breadth_ratio_chart,
-    implied_move_chart,
     PeerBar,
+    breadth_ratio_chart,
     equity_curve_chart,
+    implied_move_chart,
     monte_carlo_histogram,
     outcome_fan_chart,
     peer_metric_chart,
     probability_ladder_chart,
 )
+from agents.fa_analyst import _PERCENT_METRICS
 from agents.research_report import WEIGHTS, ResearchReport, market_cap_text
 
 # Metric display names, so the page does not show raw snake_case keys.
@@ -56,8 +56,8 @@ _VERDICT_TONE = {
 }
 
 _SIGNAL_TONE = {
-    "bullish": "good", "undervalued": "good",
-    "bearish": "bad", "overvalued": "bad",
+    "bullish": "good", "undervalued": "good", "favourable": "good",
+    "bearish": "bad", "overvalued": "bad", "unfavourable": "bad",
     "neutral": "warn", "fair": "warn",
     "unknown": "muted",
 }
@@ -248,6 +248,7 @@ def _analyst_rows(report: ResearchReport) -> str:
         ("Sentiment", report.sentiment.signal if report.sentiment else None, "sentiment"),
         ("Flows", report.flows.signal if report.flows else None, "flows"),
         ("Breadth", report.breadth.signal if report.breadth else None, "breadth"),
+        ("Macro", report.macro_read.signal if report.macro_read else None, "macro"),
     ]
 
     rows = []
@@ -373,6 +374,8 @@ def _peer_section(report: ResearchReport) -> str:
                  f'<td class="num">&ndash;</td></tr>')
 
     scope = "chosen" if peers.is_custom else "sector" if peers.is_sector_fallback else "niche"
+    if peers.index_reference:
+        scope = "reference"
     fallback_note = (
         '<p class="warn-note">No niche-level peer group is declared for this '
         "industry, so this is a broader sector comparison.</p>"
@@ -398,6 +401,52 @@ def _peer_section(report: ResearchReport) -> str:
         <tbody>{rows}</tbody>
       </table>
     </section>"""
+
+
+def _fund_section(report: ResearchReport) -> str:
+    """What is in a fund. Shown, not scored."""
+    fundamental = report.fundamental
+    profile = getattr(fundamental, "fund_profile", None)
+    if profile is None:
+        return ""
+    holdings = "".join(
+        f"<tr><td>{_esc(code)}</td><td>{_esc(name)}</td><td class=\"num\">{share:.1%}</td></tr>"
+        for code, name, share in profile.top_holdings)
+    sectors = "".join(
+        f"<tr><td>{_esc(name.replace('_', ' '))}</td><td class=\"num\">{share:.1%}</td></tr>"
+        for name, share in profile.sectors)
+    cash = ""
+    if profile.price_to_cashflow and profile.reference_cashflow:
+        cash = (f"<p>Price / cash flow (not judged): {profile.price_to_cashflow:.1f} against "
+                f"{profile.reference_cashflow:.1f} for the world index funds.</p>")
+    return (
+        '<section class="card"><h2>What is in the fund</h2>'
+        '<p class="muted-text">The valuation above is of the shares in the fund. A fund of one '
+        "sector or country measured against the world mostly shows what it holds: that is not "
+        "by itself a sign it is cheap or dear.</p>" + cash
+        + (f"<table><thead><tr><th>Holding</th><th>Name</th><th class=\"num\">Share</th></tr>"
+           f"</thead><tbody>{holdings}</tbody></table>" if holdings else "<p>Holdings unknown.</p>")
+        + (f"<table><thead><tr><th>Sector</th><th class=\"num\">Share</th></tr></thead>"
+           f"<tbody>{sectors}</tbody></table>" if sectors else "<p>Sectors unknown.</p>")
+        + "</section>")
+
+
+def _macro_section(report: ResearchReport) -> str:
+    if not report.macro:
+        return ""
+    return ('<section class="card"><h2>Macro backdrop</h2><p class="muted-text">'
+            f"{_esc(_macro_line(report.macro_read))}</p>" + macro.table_html(report.macro)
+            + "</section>")
+
+
+def _macro_line(read) -> str:
+    if read is None:
+        return "The macro leg is unavailable."
+    rules = ", ".join(f"{name.replace('_', ' ')} {value:+d}"
+                      for name, value in read.rules.items()) or "no figures"
+    area = "euro area" if read.region == "euro" else "US"
+    return (f"Scored as {read.signal} from {len(read.rules)} of 4 rules ({rules}); inflation "
+            f"is the {area} figure. The thresholds are untested and move every ticker alike.")
 
 
 def _fundamentals_section(report: ResearchReport) -> str:
@@ -1486,11 +1535,13 @@ def render_report(report: ResearchReport, generated_at: str = "") -> str:
 {_rules_section(report)}
 {_risk_section(report)}
 {_fundamentals_section(report)}
+{_fund_section(report)}
 {_technical_section(report)}
 {_insider_section(report)}
 {_flows_section(report)}
 {_breadth_section(report)}
 {_market_move_section(report)}
+{_macro_section(report)}
 {_sentiment_section(report)}
 {errors_block}
 

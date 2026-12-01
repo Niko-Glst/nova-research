@@ -17,7 +17,7 @@ from datetime import date
 from importlib.metadata import version
 from pathlib import Path
 
-from agents import research_report
+from agents import macro, research_report
 from common import replay
 from config.settings import ROOT_DIR
 
@@ -50,6 +50,7 @@ def capture(symbol: str, directory: Path, **arguments):
         "versions": {"python": platform.python_version(),
                      **{p: version(p) for p in ("pandas", "numpy", "yfinance")}},
         "config_sha256": config_hashes(),
+        "tape_has_macro": True,
     }
     with replay.record(directory, manifest):
         report = research_report.analyze(symbol, **arguments)
@@ -57,6 +58,15 @@ def capture(symbol: str, directory: Path, **arguments):
         manifest.update(verdict=report.verdict, score=report.score, errors=report.errors)
     (directory / REPORT).write_text(text, encoding="utf-8")
     return report
+
+
+def replay_arguments(manifest: dict) -> dict:
+    """The captured arguments. A tape from before 7.0.0 holds no macro answers, so
+    the leg is unknown there rather than fetched."""
+    arguments = dict(manifest["arguments"])
+    if not manifest.get("tape_has_macro"):
+        arguments["macro_figures"] = macro.unavailable("not on tape")
+    return arguments
 
 
 def run_replay(directory: Path, strict: bool = True):
@@ -68,7 +78,7 @@ def run_replay(directory: Path, strict: bool = True):
         print(f"WARNING: config changed since the capture: {', '.join(changed)}",
               file=sys.stderr)
     with replay.replay(directory, strict=strict):
-        report = research_report.analyze(manifest["symbol"], **manifest["arguments"])
+        report = research_report.analyze(manifest["symbol"], **replay_arguments(manifest))
         text = research_report.format_report(report)
     return report, text
 

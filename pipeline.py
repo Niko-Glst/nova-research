@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 
+from agents import macro
 from portfolio import run as pipeline_run
 from portfolio.book import BookError
 
@@ -21,7 +22,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run and args.portfolio_only:
         parser.error("--dry-run and --portfolio-only exclude each other")
     try:
-        result = pipeline_run.run(args.book, dry_run=args.dry_run,
+        result = pipeline_run.run(args.book, dry_run=args.dry_run, read_macro=macro.read,
                                   portfolio_only=args.portfolio_only,
                                   progress=lambda m: print(m, file=sys.stderr))
     except BookError as exc:

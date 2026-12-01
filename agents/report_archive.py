@@ -169,6 +169,10 @@ def _row(run: ArchivedRun, previous: ArchivedRun | None, root: Path) -> str:
         f'<td class="num">{html.escape(run.model_version)}</td></tr>'
     )
     if previous is not None and previous.model_version != run.model_version:
+        # The rescore is under the current model, but nothing before 7.0.0 stored macro.
+        major = previous.model_version.split(".")[0]
+        without = (" (without the macro leg, which runs before 7.0.0 did not store)"
+                   if major.isdigit() and int(major) < 7 else "")
         # A visible break: scores either side are on different models and are not
         # compared or connected.
         row += (
@@ -176,6 +180,7 @@ def _row(run: ArchivedRun, previous: ArchivedRun | None, root: Path) -> str:
             f'</span> model {html.escape(previous.model_version)} &rarr; '
             f'{html.escape(run.model_version)}: scores before and after are not comparable'
             + (f"; under the current model the earlier run scores {previous.rescored:+.2f}"
+               f"{without}"
                if previous.rescored is not None else
                "; the earlier run lacks the inputs to rescore it") + "</td></tr>"
         )

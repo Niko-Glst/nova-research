@@ -50,6 +50,7 @@ class RunData:
     portfolio: dict
     weekly: list[dict]
     holdings: list[dict]  # symbol, name, weight, verdict, score, thesis status
+    macro: list[dict]  # agents/macro figures of the run; empty before 2026-11-30
     cash_weight: float | None
     warnings: list[str]
     amounts: set[float] = field(default_factory=set)  # only for the guard
@@ -167,6 +168,7 @@ def load(folder: str | Path) -> RunData:
         portfolio_only=bool(manifest.get("portfolio_only")),
         book_as_of=manifest.get("book_as_of", ""), portfolio=portfolio,
         weekly=[{k: row.get(k, "") for k in WEEKLY_COLUMNS} for row in rows],
+        macro=list(manifest.get("macro") or []),
         holdings=holdings, cash_weight=cash, warnings=list(manifest.get("warnings", [])),
         amounts=_amounts(manifest, rows),
         evals=json.loads(evals.read_text(encoding="utf-8")) if evals.exists() else None)

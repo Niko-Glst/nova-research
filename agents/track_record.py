@@ -192,28 +192,33 @@ def for_symbol(symbol: str, rows: Iterable[Mapping[str, str]] | None = None,
 
 
 def summary(calls: Iterable[SettledCall]) -> pd.DataFrame:
-    """Per verdict and horizon: calls settled, mean and median excess return, hit rate."""
+    """Per model version, verdict and horizon: calls settled, mean and median excess
+    return, hit rate. Another model is another series, so versions are never pooled."""
     records = []
     for call in calls:
         for outcome in call.outcomes:
             if outcome.pending or not math.isfinite(outcome.excess):
                 continue
-            records.append({"verdict": call.verdict, "horizon": outcome.label,
+            records.append({"model_version": call.model_version or "unversioned",
+                            "verdict": call.verdict, "horizon": outcome.label,
                             "excess": outcome.excess, "hit": call.hit(outcome)})
-    columns = ["verdict", "horizon", "calls", "mean_excess", "median_excess", "hit_rate"]
+    columns = ["model_version", "verdict", "horizon", "calls", "mean_excess",
+               "median_excess", "hit_rate"]
     if not records:
         return pd.DataFrame(columns=columns)
     frame = pd.DataFrame(records)
     order = {label: i for i, label in enumerate(HORIZONS)}
     out = []
-    for (verdict, horizon), group in frame.groupby(["verdict", "horizon"]):
+    keys = ["model_version", "verdict", "horizon"]
+    for (version, verdict, horizon), group in frame.groupby(keys):
         hits = group["hit"].dropna()
-        out.append({"verdict": verdict, "horizon": horizon, "calls": len(group),
+        out.append({"model_version": version, "verdict": verdict, "horizon": horizon,
+                    "calls": len(group),
                     "mean_excess": float(group["excess"].mean()),
                     "median_excess": float(group["excess"].median()),
                     "hit_rate": float(hits.astype(float).mean()) if len(hits) else float("nan")})
     table = pd.DataFrame(out, columns=columns)
-    return table.sort_values(["verdict", "horizon"], key=lambda s: s.map(order)
+    return table.sort_values(keys, key=lambda s: s.map(order)
                              if s.name == "horizon" else s).reset_index(drop=True)
 
 
@@ -260,7 +265,8 @@ def write_outputs(calls: list[SettledCall], csv_path: Path | None = None,
 
     table = summary(calls)
     summary_rows = "".join(
-        f"<tr><td>{html.escape(r.verdict)}</td><td>{html.escape(r.horizon)}</td>"
+        f"<tr><td>{html.escape(r.model_version)}</td>"
+        f"<td>{html.escape(r.verdict)}</td><td>{html.escape(r.horizon)}</td>"
         f"<td class='num'>{r.calls}</td><td class='num'>{pct(r.mean_excess)}</td>"
         f"<td class='num'>{pct(r.median_excess)}</td><td class='num'>"
         f"{'&ndash;' if not math.isfinite(r.hit_rate) else f'{r.hit_rate:.0%}'}</td></tr>"
@@ -284,12 +290,12 @@ def write_outputs(calls: list[SettledCall], csv_path: Path | None = None,
 <p class="muted-text">Every recorded verdict, settled against the stock's local index from the
 first close after the run. {len(calls)} calls (repeat runs with the same entry count once).
 Positive is right when the stock beat its index, negative when it trailed; mixed takes no
-side. Calls from different model versions are pooled; each call's version is listed below.
+side. Each model version is summarised on its own.
 Shown only: nothing here changes a score or a weight.</p></header>
 <section class="card"><h2>By verdict</h2>
-<table><thead><tr><th>Verdict</th><th>Horizon</th><th class="num">Settled calls</th>
+<table><thead><tr><th>Model</th><th>Verdict</th><th>Horizon</th><th class="num">Settled calls</th>
 <th class="num">Mean excess</th><th class="num">Median excess</th><th class="num">Right</th>
-</tr></thead><tbody>{summary_rows or '<tr><td colspan="6">Nothing settled yet.</td></tr>'}
+</tr></thead><tbody>{summary_rows or '<tr><td colspan="7">Nothing settled yet.</td></tr>'}
 </tbody></table></section>
 <section class="card"><h2>Every call</h2>
 <table><thead><tr><th>Ticker</th><th>Run (UTC)</th><th>Model</th><th>Verdict</th><th>Entry</th>

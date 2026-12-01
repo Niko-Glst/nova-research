@@ -123,6 +123,22 @@ def redact_url(url: str) -> str:
 # --------------------------------------------------------------------------
 
 
+FUND_PARTS = frozenset({"equity_holdings", "top_holdings", "sector_weightings"})
+
+
+class _FundsData:
+    """yfinance's FundsData cannot be recorded whole: each part is its own call."""
+
+    def __init__(self, session: Session, symbol: str, real) -> None:
+        self._session, self._symbol, self._real = session, symbol, real
+
+    def __getattr__(self, name):
+        if name not in FUND_PARTS:
+            self._session.miss(f"yfinance funds_data.{name} is not covered by common/replay.py")
+        return self._session.call(["yfinance", self._symbol, "funds_data", name],
+                                  lambda: getattr(self._real.funds_data, name))
+
+
 def _ticker_class(session: Session, real_class):
     class Ticker:
         def __init__(self, symbol, *args, **kwargs):
@@ -131,6 +147,8 @@ def _ticker_class(session: Session, real_class):
             self._real = real_class(symbol, *args, **kwargs) if session.recording else None
 
         def __getattr__(self, name):
+            if name == "funds_data":
+                return _FundsData(session, self.ticker, self._real)
             if name in TICKER_ATTRIBUTES:
                 return session.call(["yfinance", self.ticker, name],
                                     lambda: getattr(self._real, name))
@@ -327,7 +345,7 @@ def record(directory: str | Path, manifest: dict | None = None) -> Iterator[Sess
     moment = datetime.now().astimezone()
     manifest = manifest if manifest is not None else {}
     session = Session(recording=True)
-    with _session(session, moment):
+    with run_mode.recording(), _session(session, moment):
         yield session
     if session.misses:
         raise ReplayMiss("; ".join(session.misses))

@@ -1,8 +1,8 @@
 """Single-symbol research orchestrator.
 
-Runs the six analysts for one ticker -- technical, fundamental (with niche peer
-comparison), sentiment, insider activity, market flows and market breadth -- and
-combines their stances into one weighted verdict with the reasoning behind it.
+Runs the seven analysts for one ticker -- technical, fundamental (with niche peer
+comparison), sentiment, insider activity, market flows, market breadth and macro --
+and combines their stances into one weighted verdict with the reasoning behind it.
 It also reads the S&P 500's last move against the move VIX implied
 (agents/implied_move.py), shown but not scored, and the risk gate with a position
 size (agents/risk_read.py), likewise.
@@ -21,6 +21,9 @@ The weights encode how much each leg deserves to be trusted:
 - Breadth (0.5, owner 2026-10-25) reads the equal- over cap-weight S&P 500
   regime; 0.8 at first, lowered after its backtest found no significant edge.
 
+- Macro (0.4, owner 2026-11-30) reads rates, inflation and credit spreads by
+  untested thresholds (agents/macro.py).
+
 All weights live in config/scoring.yaml (`legs`).
 
 A leg that could not be computed contributes nothing rather than counting as
@@ -34,6 +37,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from agents import macro as macro_leg
 from agents import breadth_analyst, currency, fa_analyst, flow_analyst, flow_evidence, implied_move
 from agents import insider_analyst, position_strategy, risk_read, sentiment_analyst
 from agents import track_record
@@ -41,6 +45,7 @@ from agents import strategy_agent
 from agents import swot as swot_module
 from agents import ta_analyst, thesis as thesis_module
 from backtests import backtest_engine, monte_carlo, outcome_distribution
+from common.replay import ReplayMiss
 from config.settings import load_scoring_config
 
 # How much each leg counts toward the combined score (config/scoring.yaml).
@@ -57,6 +62,8 @@ _STANCE_VALUES = {
     "fair": 0.0,
     "bearish": -1.0,
     "overvalued": -1.0,
+    "favourable": 1.0,
+    "unfavourable": -1.0,
 }
 
 # Score thresholds for the final verdict, on a -1..1 scale.
@@ -79,6 +86,9 @@ class ResearchReport:
     flows: flow_analyst.FlowRead | None = None
     breadth: breadth_analyst.BreadthRead | None = None
     market_move: implied_move.MarketMove | None = None  # shown, not scored
+    # The figures the macro leg read (agents/macro.read), and what the rules made of them.
+    macro: list | None = None
+    macro_read: macro_leg.MacroRead | None = None
     # Earlier verdicts on this ticker, settled against its local index (shown only).
     past_calls: list | None = None
     errors: dict[str, str] = field(default_factory=dict)
@@ -119,6 +129,7 @@ def analyze(
     num_simulations: int = 2000,
     on_progress: Callable[[str, str], None] | None = None,
     ask_peers: Callable[[str, str, list[str]], list[str] | None] | None = None,
+    macro_figures: list[dict] | None = None,
 ) -> ResearchReport:
     """Run every analyst for a symbol and combine their verdicts.
 
@@ -132,6 +143,8 @@ def analyze(
 
     `ask_peers` lets a caller with a user waiting supply peers for a company that
     has no group of its own (see fa_analyst.compare_to_peers).
+
+    `macro_figures` lets a batch use one macro read (agents/macro.read) for all.
     """
     symbol = symbol.strip().upper()
     if not symbol:
@@ -294,6 +307,19 @@ def analyze(
             errors["backtest"] = f"{type(exc).__name__}: {exc}"
             report_progress("simulation", "Simulation unavailable")
 
+    macro_read: macro_leg.MacroRead | None = None
+    report_progress("macro", "Reading rates, inflation and credit spreads")
+    try:
+        if macro_figures is None:
+            macro_figures = macro_leg.read()
+        macro_read = macro_leg.analyze(symbol, macro_figures)
+        report_progress("macro", f"Macro read: {macro_read.signal}")
+    except ReplayMiss:
+        raise
+    except Exception as exc:  # noqa: BLE001 -- one leg down must not cost the others
+        errors["macro"] = f"{type(exc).__name__}: {exc}"
+        report_progress("macro", "Macro unavailable")
+
     # --- Combine ----------------------------------------------------------
     legs = {
         "technical": technical.signal if technical else None,
@@ -302,6 +328,7 @@ def analyze(
         "insider": insider.signal if insider else None,
         "flows": flows.signal if flows else None,
         "breadth": breadth.signal if breadth else None,
+        "macro": macro_read.signal if macro_read else None,
     }
 
     weighted_sum = 0.0
@@ -358,6 +385,15 @@ def analyze(
 
     report_progress("done", f"{verdict.capitalize()} (score {score:+.2f})")
 
+    thesis = thesis_module.build_thesis(
+        symbol, fundamental, technical, insider, sentiment, evidence
+    )
+    if macro_read is not None and macro_read.signal in ("favourable", "neutral"):
+        thesis.breaks_if.append(
+            f"The macro backdrop turns unfavourable (now {macro_read.signal}); it moves "
+            f"every ticker at once."
+        )
+
     return ResearchReport(
         symbol=symbol,
         verdict=verdict,
@@ -373,9 +409,9 @@ def analyze(
         past_calls=past_calls,
         errors=errors,
         summary=summary,
-        thesis=thesis_module.build_thesis(
-            symbol, fundamental, technical, insider, sentiment, evidence
-        ),
+        thesis=thesis,
+        macro=macro_figures,
+        macro_read=macro_read,
         swot=swot_module.build_swot(
             symbol, fundamental, technical, insider, sentiment, evidence
         ),
@@ -725,6 +761,21 @@ def format_report(report: ResearchReport) -> str:
                 name, _, detail = entry.partition(" (")
                 reason = detail.rstrip(")").split(".")[0] if detail else "unavailable"
                 lines.append(f"      {name}: {reason}")
+        lines.append("")
+
+    # --- Macro ------------------------------------------------------------
+    if report.macro_read is not None:
+        leg = report.macro_read
+        area = "euro area" if leg.region == "euro" else "US"
+        stated = (f"  {len(leg.rules)} of 4 rules have a figure; inflation is the {area} "
+                  f"figure. Thresholds untested.")
+        lines += ["-" * width, f"  MACRO -> {leg.signal.upper()}", "-" * width, stated]
+        lines += [f"    {name.replace('_', ' '):<12} {value:+d}"
+                  for name, value in leg.rules.items()]
+        for figure in report.macro or []:
+            value = "unknown" if figure["value"] is None else f"{figure['value']:.2f}%"
+            note = f"  ({figure['note']})" if figure["note"] else ""
+            lines.append(f"    {figure['label']:<36} {value:>8}  {figure['date'] or '-'}{note}")
         lines.append("")
 
     # --- Thesis -----------------------------------------------------------

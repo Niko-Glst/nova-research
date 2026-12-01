@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
+import pytest
+
 from agents import report_archive
 from agents.research_report import ResearchReport
 
@@ -53,3 +55,16 @@ class TestIndex:
 
     def test_empty_archive_renders(self, tmp_path):
         assert "No reports yet" in report_archive.render_index(tmp_path)
+
+
+@pytest.mark.parametrize("before, said", [("6.0.0", True), ("7.0.0", False)])
+def test_a_rescore_of_an_older_run_says_macro_is_left_out(tmp_path, before, said):
+    def run(version, rescored=None):
+        return report_archive.ArchivedRun(
+            symbol="AAA", generated=datetime(2026, 11, 30, 12), path=tmp_path / "a.html",
+            verdict="mixed", score=0.1, confidence=90, model_version=version,
+            rescored=rescored)
+
+    row = report_archive._row(run("8.0.0"), run(before, rescored=0.2), tmp_path)
+    assert "scores +0.20" in row
+    assert ("without the macro leg" in row) is said

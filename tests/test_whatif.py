@@ -190,12 +190,26 @@ class TestRisk:
                               index=pd.bdate_range("2026-01-05", periods=3))
         assert whatif.daily_returns(levels)["A"].tolist()[1:] == pytest.approx([0.0, 0.1])
 
+    def test_a_day_only_the_proxy_traded_stays_in(self):
+        first, monday, tuesday, wednesday = pd.bdate_range("2026-01-02", periods=4)
+        own = pd.DataFrame({"A": [np.nan, 0.0, 0.01], "B": [np.nan, 0.0, 0.0]},
+                           index=[first, monday, wednesday])
+        proxy = pd.Series([np.nan, 0.0, -0.2, 0.0], index=[first, monday, tuesday, wednesday])
+        days = own.index.union(proxy.index)
+        daily = own.apply(whatif.on_days, days=days)
+        daily["A"] = whatif.splice(daily["A"], whatif.on_days(proxy, days), wednesday)
+        got = whatif.day_limits(daily, {"A": 0.5, "B": 0.5}, 0.05)
+        assert got["days"] == 3 and got["breaches"] == 1
+        assert got["worst_day_on"] == str(tuesday.date())
+        assert pd.isna(daily.loc[first]).all()
+
     def test_the_odds_read_both_ways(self):
         returns = pd.Series(np.random.default_rng(2).normal(0.0, 0.05, 200))
         got = whatif.limit_odds(returns, 0.2, paths=2000)
         assert 0 < got["at_the_end"] <= got["on_the_way"] < 1
 
-    @pytest.mark.parametrize("text", ["max_fall: 30", "max_fall: '0.3'", "other: 0.1"])
+    @pytest.mark.parametrize("text", ["max_fall: 30", "max_fall: '0.3'", "other: 0.1",
+                                      "- 0.1", "30"])
     def test_a_wrong_limit_stops(self, tmp_path, text):
         path = tmp_path / "limits.yaml"
         path.write_text(text, encoding="utf-8")

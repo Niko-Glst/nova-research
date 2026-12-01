@@ -23,7 +23,15 @@
 #          judged; a peer ratio only between two positive values. Also: no
 #          insider rows shows as unknown, and share class leaves search terms.
 #          Volume of a still-open session is not read; the last full day is.
-model_version: "5.0.0"
+# 6.0.0 (owner 2026-11-30): a fund (quoteType ETF) is judged on the valuation of
+#   the shares in it against world index funds, by the stock peer rule. A read
+#   with no figures is "unknown", no longer "fair". A MUTUALFUND is not looked
+#   through. Rescoring leaves out a stored "fair" whose row has no P/E, revenue
+#   growth or margin; that is a stand-in: it cannot recognise pre-6.0.0 fund rows,
+#   so some keep their old stance.
+# 7.0.0 (owner 2026-11-30): the macro backdrop counts as a leg; see `macro` below.
+#   Rows before 7.0.0 store no macro figures, so rescoring leaves that leg out.
+model_version: "7.0.0"
 
 # Regular closing time per exchange time zone. Before it, today's daily bar is
 # unfinished and volume is read from the last full day (owner 2026-11-28).
@@ -49,6 +57,17 @@ market_close:
 peer_comparison:
   min_peers: 3  # per metric: values behind the median (owner 2026-11-28)
 
+# Valuing a fund through the shares in it (agents/fund_fundamentals.py).
+fund_comparison:
+  # World index funds; the fund being judged is left out of its own references.
+  # VWCE.DE is not used: Yahoo gave it impossible figures on 2026-11-30.
+  reference_funds: [IWDA.AS, XDWD.DE, SPPW.DE, IWDE.AS]
+  bounds:  # a multiple outside these is treated as bad data, not as a bargain
+    trailing_pe: [3, 150]
+    price_to_book: [0.2, 50]
+    price_to_sales: [0.1, 50]
+    price_to_cashflow: [1, 100]
+
 # Layout of the snapshot store. 1 = the wide CSV (data/snapshots/signals.csv);
 # 2 = long format, parquet parts under data/snapshots/long/.
 schema_version: 2
@@ -67,6 +86,24 @@ legs:
   # Owner 2026-10-25: first 0.8; lowered to 0.5 the same day after the breadth
   # backtest (2004-2026) found no significant edge (history.py breadth-backtest).
   breadth: 0.5
+  # Owner 2026-11-30: same weight as sentiment.
+  macro: 0.4
+
+# The macro leg (agents/macro.py), owner 2026-11-30. Thresholds are untested.
+# Each rule gives +1, 0 or -1; a rule without a figure is left out. The mean of
+# the rest: signal_at or more is favourable, minus that or less unfavourable.
+# Curve, high-yield spread and policy rate are US figures for every listing; only
+# inflation switches to the euro area for the listed exchange suffixes (so London,
+# Swiss and Nordic listings get US inflation).
+macro:
+  signal_at: 0.25
+  curve: {series: T10Y2Y, negative_below: 0.0}
+  high_yield: {series: BAMLH0A0HYM2, bad_above: 5.0, good_below: 3.5}
+  # Against 6 months earlier, both ways: the effective rate moves by 0.01 on its own.
+  policy_rate: {series: DFF, step: 0.25}
+  inflation: {us: CPIAUCSL, euro: HICP/M.U2.N.000000.4D0.ANR, bad_above: 3.0}
+  euro_suffixes: [AS, AT, BE, BR, DE, DU, F, HA, HE, HM, IR, LS, MC, MI, MU, PA, RG, SG, TL,
+                  VI, VS]
 
 # Market breadth (agents/breadth_analyst.py): equal-weight over cap-weight S&P 500.
 # Rising: smaller stocks outrun the largest (broadening); falling: narrowing.
