@@ -66,6 +66,7 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
+from common import price_start
 from common import clock
 from agents import currency, sec_edgar, volatility as vol
 from agents.risk_manager import TRADING_DAYS
@@ -677,11 +678,15 @@ def analyze(symbol: str, today: date | None = None) -> FlowRead:
     except Exception as exc:
         notes.append(f"Company info unavailable ({type(exc).__name__}).")
 
-    close = None
+    close, short = None, None
     try:
-        prices = _prices(symbol)
+        prices = price_start.usable(symbol, _prices(symbol))
         close = prices["Close"]
         stock = stock_volatility_component(prices, symbol)
+    except price_start.InsufficientHistory as exc:
+        short = str(exc)
+        stock = FlowComponent("systematic_stock", "Systematic funds: the stock's volatility",
+                              None, f"Price history: {exc}.")
     except Exception as exc:
         stock = FlowComponent("systematic_stock", "Systematic funds: the stock's volatility",
                               None, f"Price history unavailable ({type(exc).__name__}).")
@@ -694,6 +699,11 @@ def analyze(symbol: str, today: date | None = None) -> FlowRead:
                                f"{MARKET_PROXY} history unavailable ({type(exc).__name__}).")
 
     issuance, quarters = _issuance(symbol, ticker, info, close, today, notes)
+    if close is None and price_start.start_date(symbol):
+        # Owner 2026-12-01: the share count does not vote either until the symbol's
+        # own prices do. Without values, a rescore cannot bring it back.
+        issuance = FlowComponent("issuance", issuance.label, None,
+                                 f"{short or 'Price history unavailable'}.")
 
     options, options_note = None, ""
     try:
@@ -701,6 +711,8 @@ def analyze(symbol: str, today: date | None = None) -> FlowRead:
         if close is not None and chains:
             options = options_snapshot(chains, float(close.iloc[-1]),
                                        realised_volatility(close), today)
+        elif short:
+            options_note = f"No price to centre the options on ({short})."
         elif close is None:
             options_note = "No price to centre the options on (price history unavailable)."
         else:

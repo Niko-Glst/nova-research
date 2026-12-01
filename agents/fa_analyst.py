@@ -22,7 +22,7 @@ import yaml
 import yfinance as yf
 
 from agents import currency
-from common import run_mode
+from common import price_start, run_mode
 from common.files import atomic_write_text
 from common.locking import history_lock
 from common.rate_limit import get_limiter
@@ -665,6 +665,8 @@ def analyze(
 
     # Strip the private string fields before handing metrics downstream.
     numeric = {k: v for k, v in metrics.items() if not k.startswith("_")}
+    if price_start.start_date(symbol):  # Yahoo computes it over both companies
+        numeric.pop("beta", None)
 
     return FundamentalRead(
         symbol=symbol,

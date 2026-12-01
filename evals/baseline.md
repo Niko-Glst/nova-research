@@ -1,6 +1,6 @@
-# Eval results 2026-11-30 22:03
+# Eval results 2026-12-01 13:52
 
-Commit: `ca45ea8`
+Commit: `f2ad87b`
 
 **10 of 10 graded checks pass.** Not counted: 0 NOT GRADED, 0 ERROR, 0 SKIPPED.
 
@@ -22,7 +22,7 @@ Commit: `ca45ea8`
 | twl_company_buyback | numbers_match | PASS | PASS | 1 labelled value(s) match |
 | twl_company_buyback | verdict_change | PASS | PASS | the report lists what would break the case |
 
-Model 7.0.0. `mp_macro_leg` rests on a capture that records the macro answers;
+Model 8.0.0. `mp_macro_leg` rests on a capture that records the macro answers;
 captures are local and not in the repository, so the case is SKIPPED elsewhere.
 The older captures hold no macro figures and show that leg as unknown. One macro
 read applies to every ticker, so it moves all verdicts together.

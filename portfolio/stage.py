@@ -17,6 +17,7 @@ import pandas as pd
 import yaml
 import yfinance as yf
 
+from common import price_start
 from common.rate_limit import get_limiter
 from config.settings import ROOT_DIR
 from correlations import analysis as correlation_analysis
@@ -53,7 +54,7 @@ def fetch_bars(symbol: str, start: str) -> pd.DataFrame:
         raise StageError(f"{symbol}: no price history")
     index = pd.DatetimeIndex(bars.index)
     bars.index = (index.tz_localize(None) if index.tz is not None else index).normalize()
-    return bars[~bars.index.duplicated(keep="last")]
+    return price_start.trim(symbol, bars[~bars.index.duplicated(keep="last")])
 
 
 def fetch_total_return(symbol: str, start: str) -> pd.Series:

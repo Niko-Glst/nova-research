@@ -17,6 +17,9 @@ NOW = datetime(2026, 11, 30, 22, tzinfo=timezone.utc)
 HICP = "HICP/M.U2.N.000000.4D0.ANR"
 
 
+RATE = macro.load_scoring_config()["macro"]["policy_rate"]["series"]
+
+
 @pytest.fixture(autouse=True)
 def _empty_cache():
     macro._cache.clear()
@@ -31,7 +34,7 @@ def _figure(series, value, **extra):
 
 def _backdrop(curve=0.5, spread=3.0, rate=4.0, prior=4.5, us=2.0, euro=3.5):
     return [_figure("T10Y2Y", curve), _figure("BAMLH0A0HYM2", spread),
-            _figure("DFF", rate, prior_value=prior, prior_date="2026-05-27"),
+            _figure(RATE, rate, prior_value=prior, prior_date="2026-05-27"),
             _figure("CPIAUCSL", us), _figure(HICP, euro)]
 
 
@@ -41,8 +44,9 @@ def _backdrop(curve=0.5, spread=3.0, rate=4.0, prior=4.5, us=2.0, euro=3.5):
     ({"hy_spread": 3.5}, "high_yield", 0), ({"hy_spread": 3.49}, "high_yield", 1),
     ({"policy_rate": 4.25, "policy_rate_prior": 4.0}, "policy_rate", -1),
     ({"policy_rate": 3.75, "policy_rate_prior": 4.0}, "policy_rate", 1),
-    ({"policy_rate": 4.24, "policy_rate_prior": 4.0}, "policy_rate", 0),
-    ({"policy_rate": 3.76, "policy_rate_prior": 4.0}, "policy_rate", 0),
+    ({"policy_rate": 4.05, "policy_rate_prior": 4.0}, "policy_rate", -1),
+    ({"policy_rate": 3.95, "policy_rate_prior": 4.0}, "policy_rate", 1),
+    ({"policy_rate": 4.0, "policy_rate_prior": 4.0}, "policy_rate", 0),
     ({"inflation": 3.0}, "inflation", 0), ({"inflation": 3.01}, "inflation", -1),
 ])
 def test_each_rule_at_its_threshold(inputs, rule, score):
@@ -76,7 +80,7 @@ def test_an_unknown_figure_is_left_out_not_zero():
 
 
 def test_the_prior_rate_is_the_last_one_six_months_back(monkeypatch):
-    spec = {"label": "Rate", "series": "DFF", "source": "fred", "max_age_days": 10,
+    spec = {"label": "Rate", "series": RATE, "source": "fred", "max_age_days": 10,
             "prior_months": 6}
     days = pd.to_datetime(["2026-05-22", "2026-05-28", "2026-11-27"])  # none on 05-27
     monkeypatch.setattr(macro, "_fetch", lambda *a: pd.Series([5.0, 4.5, 4.0], index=days))
@@ -185,6 +189,18 @@ def test_stored_inputs_rescore_to_the_same_score(_quiet_analysts, tmp_path):
     result = rescore.rescore_row(back)
     assert result.unreported_legs == ()
     assert result.score == pytest.approx(report.score)
+
+
+def test_a_7_x_row_is_rescored_without_the_policy_rate_rule(_quiet_analysts):
+    report = research_report.analyze("TEST.AS", macro_figures=_backdrop(euro=3.5))
+    row = signal_snapshots.snapshot_row(report, NOW)
+    # An effective rate that drifted by 0.07: no decision, and not this rule's series.
+    row.update(model_version="7.0.0", macro_policy_rate="3.88", macro_policy_rate_prior="3.81")
+    without = {**row, "macro_policy_rate": "", "macro_policy_rate_prior": ""}
+    assert rescore.rescore_row(row).score == pytest.approx(
+        rescore.rescore_row({**without, "model_version": "8.0.0"}).score)
+    assert rescore.rescore_row(row).score != pytest.approx(
+        rescore.rescore_row({**row, "model_version": "8.0.0"}).score)
 
 
 def test_an_older_row_is_rescored_without_macro(_quiet_analysts):

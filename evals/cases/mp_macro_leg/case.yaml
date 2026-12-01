@@ -1,18 +1,18 @@
 title: The macro leg reads the figures that were fetched
 origin: captured
 source: >
-  Capture of MP on 2026-11-30 under model 7.0.0, with macro on the tape. The values
-  are read by hand from the recorded FRED answers: T10Y2Y 0.25 and BAMLH0A0HYM2 3.68
-  on 2026-11-27, DFF 3.88 on 2026-11-26 against 3.62 on 2026-05-26. US inflation has
-  no figure: the series is empty for 2025-10.
-base: MP_model7
+  Capture of MP on 2026-12-01 under model 8.0.0, with macro on the tape. The values
+  are read by hand from the recorded FRED answers: T10Y2Y 0.19 on 2026-11-30 and
+  BAMLH0A0HYM2 3.68 on 2026-11-27, DFEDTARU 4.00 on 2026-11-30 against 3.75 on
+  2026-05-30. US inflation has no figure: the series is empty for 2025-10.
+base: MP_model8
 criteria:
   numbers_match:
     expected: PASS
     values:
-      macro_read.inputs.curve: 0.25
+      macro_read.inputs.curve: 0.19
       macro_read.inputs.hy_spread: 3.68
-      macro_read.inputs.policy_rate: 3.88
-      macro_read.inputs.policy_rate_prior: 3.62
+      macro_read.inputs.policy_rate: 4.0
+      macro_read.inputs.policy_rate_prior: 3.75
       macro_read.rules.policy_rate: -1
   verdict_change: {expected: PASS}

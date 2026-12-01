@@ -68,10 +68,10 @@ def live_report(monkeypatch):
 
 class TestModelVersion:
     def test_every_report_carries_the_configured_version(self, live_report):
-        assert live_report.model_version == research_report.MODEL_VERSION == "7.0.0"
-        assert "Model:      7.0.0" in research_report.format_report(live_report)
+        assert live_report.model_version == research_report.MODEL_VERSION == "8.0.0"
+        assert "Model:      8.0.0" in research_report.format_report(live_report)
         row = signal_snapshots.snapshot_row(live_report, NOW)
-        assert row["model_version"] == "7.0.0"
+        assert row["model_version"] == "8.0.0"
 
     def test_leg_weights_come_from_config_unchanged(self):
         assert research_report.WEIGHTS == {"fundamental": 1.0, "technical": 0.8, "insider": 0.6,

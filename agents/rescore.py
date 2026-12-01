@@ -144,6 +144,8 @@ def rescore_row(row: dict[str, str], model_version: str | None = None) -> Rescor
     else:
         inputs = {name: _num(row.get(f"macro_{name}")) for name in
                   ("curve", "hy_spread", "policy_rate", "policy_rate_prior", "inflation")}
+        if _major(original) < 8:  # stored the effective rate, not the target
+            inputs["policy_rate"] = inputs["policy_rate_prior"] = None
         stances["macro"] = macro.evaluate(inputs)[0]
     weighted, weight = 0.0, 0.0
     for leg, stance in stances.items():

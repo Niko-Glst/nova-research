@@ -171,8 +171,11 @@ def _row(run: ArchivedRun, previous: ArchivedRun | None, root: Path) -> str:
     if previous is not None and previous.model_version != run.model_version:
         # The rescore is under the current model, but nothing before 7.0.0 stored macro.
         major = previous.model_version.split(".")[0]
-        without = (" (without the macro leg, which runs before 7.0.0 did not store)"
-                   if major.isdigit() and int(major) < 7 else "")
+        without = ""
+        if major.isdigit() and int(major) < 7:
+            without = " (without the macro leg, which runs before 7.0.0 did not store)"
+        elif major == "7":
+            without = " (without the policy-rate rule, which 7.x runs read from another series)"
         # A visible break: scores either side are on different models and are not
         # compared or connected.
         row += (

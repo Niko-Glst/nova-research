@@ -68,3 +68,4 @@ def test_a_rescore_of_an_older_run_says_macro_is_left_out(tmp_path, before, said
     row = report_archive._row(run("8.0.0"), run(before, rescored=0.2), tmp_path)
     assert "scores +0.20" in row
     assert ("without the macro leg" in row) is said
+    assert ("without the policy-rate rule" in row) is (before == "7.0.0")

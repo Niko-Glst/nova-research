@@ -37,6 +37,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from common import price_start
 from agents import macro as macro_leg
 from agents import breadth_analyst, currency, fa_analyst, flow_analyst, flow_evidence, implied_move
 from agents import insider_analyst, position_strategy, risk_read, sentiment_analyst
@@ -257,7 +258,8 @@ def analyze(
     if run_simulation:
         report_progress("simulation", "Running backtest and outcome simulation")
         try:
-            history = ta_analyst.fetch_price_history(symbol, period=backtest_period)
+            history = price_start.usable(
+                symbol, ta_analyst.fetch_price_history(symbol, period=backtest_period))
             signals = strategy_agent.moving_average_crossover(history, symbol=symbol)
             backtest_result = backtest_engine.run_backtest(
                 history, signals.entries, signals.exits, fees_bps=10, symbol=symbol
@@ -360,6 +362,8 @@ def analyze(
         f"{symbol}: {verdict} (score {score:+.2f}, confidence {confidence:.0%} "
         f"from {len(reported)} of {len(WEIGHTS)} analysts)."
     )
+    if price_start.warning(symbol):
+        summary += " " + price_start.warning(symbol)
 
     risk: risk_read.RiskRead | None = None
     report_progress("risk", "Reading risk and position size against the local index")

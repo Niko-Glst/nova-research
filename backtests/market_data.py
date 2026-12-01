@@ -29,6 +29,7 @@ from pathlib import Path
 import pandas as pd
 import yfinance as yf
 
+from common import price_start
 from common import clock
 from agents.ta_analyst import fetch_price_history
 from common.files import atomic_write, atomic_write_text
@@ -92,13 +93,15 @@ def load_ohlcv(
     meta_path = cache_dir / f"{_stem(symbol)}.meta.json"
 
     if not refresh and csv_path.exists() and _fresh(meta_path, CACHE_MAX_AGE_HOURS, now):
-        return pd.read_csv(csv_path, index_col="date", parse_dates=["date"])
+        return price_start.trim(
+            symbol, pd.read_csv(csv_path, index_col="date", parse_dates=["date"]))
 
     try:
         history = fetcher(symbol, "max")
     except Exception:
         if csv_path.exists():  # stale prices are still real prices
-            return pd.read_csv(csv_path, index_col="date", parse_dates=["date"])
+            return price_start.trim(
+                symbol, pd.read_csv(csv_path, index_col="date", parse_dates=["date"]))
         raise
 
     frame = history[[c for c in OHLCV_COLUMNS if c in history.columns]].astype(float).copy()
@@ -109,6 +112,7 @@ def load_ohlcv(
     frame = frame[~frame.index.duplicated(keep="last")].sort_index()
     frame = frame[frame["Close"] > 0].dropna(subset=["Close"])
     frame.index.name = "date"
+    frame = price_start.trim(symbol, frame)
 
     cache_dir.mkdir(parents=True, exist_ok=True)
     atomic_write(csv_path, frame.to_csv)  # never a half-written history read as fresh

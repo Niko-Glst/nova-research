@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 import pandas as pd
 import yfinance as yf
 
-from common import clock
+from common import clock, price_start
 from common.rate_limit import get_limiter
 from config.settings import load_scoring_config
 
@@ -131,7 +131,7 @@ def fetch_price_history(symbol: str, period: str = "1y") -> pd.DataFrame:
     if isinstance(history.columns, pd.MultiIndex):
         history.columns = history.columns.get_level_values(0)
 
-    return history.dropna(subset=["Close"])
+    return price_start.trim(key[0], history.dropna(subset=["Close"]))
 
 
 def _rsi(close: pd.Series, period: int = RSI_PERIOD) -> pd.Series:
@@ -404,7 +404,7 @@ def _classify(indicators: dict[str, float]) -> tuple[str, list[str]]:
 def analyze(symbol: str, period: str = "1y") -> TechnicalRead:
     """Run the full TA pipeline for a symbol."""
     symbol = symbol.strip().upper()
-    price_history = fetch_price_history(symbol, period=period)
+    price_history = price_start.usable(symbol, fetch_price_history(symbol, period=period))
     indicators = compute_indicators(price_history)
     partial_note = None
     if session_still_open(price_history, clock.now(timezone.utc)):

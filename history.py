@@ -46,6 +46,10 @@ def _rescore(args: argparse.Namespace) -> int:
     if partial:
         print(f"  {partial} rescored without the macro leg, which runs before 7.0.0 "
               f"did not store.")
+    drift = sum(1 for r in results if r.rescored and r.original_model.startswith("7."))
+    if drift:
+        print(f"  {drift} rescored without the policy-rate rule, which 7.x runs read "
+              f"from another series.")
     for original, count in sorted(missing.items()):
         print(f"  {count} run(s) under model {original}: no raw flow inputs "
               f"(recorded before 2.0.0); shown as a version break in the reports index.")

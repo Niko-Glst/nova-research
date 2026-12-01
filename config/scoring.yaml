@@ -31,7 +31,22 @@
 #   so some keep their old stance.
 # 7.0.0 (owner 2026-11-30): the macro backdrop counts as a leg; see `macro` below.
 #   Rows before 7.0.0 store no macro figures, so rescoring leaves that leg out.
-model_version: "7.0.0"
+# 8.0.0 (owner 2026-12-01): the policy-rate rule reads the official target (upper
+#   bound) with a step of 0.05, no longer the effective rate with 0.25. 7.x rows
+#   stored the effective rate, so rescoring them leaves that one rule out.
+#   Also: prices before a symbol's `price_start` date are not used, and until
+#   enough sessions exist neither its price measures nor its share count vote.
+model_version: "8.0.0"
+
+# Owner 2026-12-01: prices count from these days only (AGLT: first session after
+# the 2026-11-04 merger). Until min_sessions finished sessions exist, measurements
+# on the symbol's prices, and the flows share-count part, show "insufficient history"
+# and do not vote; the market part of flows stays. Yahoo's beta
+# is not shown for a listed symbol.
+price_start:
+  min_sessions: 60
+  symbols:
+    AGLT: 2026-11-05
 
 # Regular closing time per exchange time zone. Before it, today's daily bar is
 # unfinished and volume is read from the last full day (owner 2026-11-28).
@@ -99,8 +114,9 @@ macro:
   signal_at: 0.25
   curve: {series: T10Y2Y, negative_below: 0.0}
   high_yield: {series: BAMLH0A0HYM2, bad_above: 5.0, good_below: 3.5}
-  # Against 6 months earlier, both ways: the effective rate moves by 0.01 on its own.
-  policy_rate: {series: DFF, step: 0.25}
+  # Against 6 months earlier, both ways. The target moves only on a decision, so any
+  # change of at least `step` counts.
+  policy_rate: {series: DFEDTARU, step: 0.05}
   inflation: {us: CPIAUCSL, euro: HICP/M.U2.N.000000.4D0.ANR, bad_above: 3.0}
   euro_suffixes: [AS, AT, BE, BR, DE, DU, F, HA, HE, HM, IR, LS, MC, MI, MU, PA, RG, SG, TL,
                   VI, VS]

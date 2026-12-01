@@ -39,6 +39,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
+from common import price_start
 from common import clock
 from agents.ta_analyst import fetch_price_history
 from common.files import atomic_write, atomic_write_text
@@ -310,7 +311,8 @@ def load_prices(
 
     fresh = cached_at is not None and now - cached_at <= timedelta(hours=CACHE_MAX_AGE_HOURS)
     if fresh and not refresh:
-        return PriceSeries(symbol, _read_cache(csv_path), cached_at, from_cache=True)
+        return PriceSeries(symbol, price_start.usable(symbol, _read_cache(csv_path)),
+                           cached_at, from_cache=True)
 
     try:
         history = fetcher(symbol, FETCH_PERIOD)
@@ -320,7 +322,7 @@ def load_prices(
         age = now - cached_at
         return PriceSeries(
             symbol,
-            _read_cache(csv_path),
+            price_start.usable(symbol, _read_cache(csv_path)),
             cached_at,
             from_cache=True,
             warnings=(
@@ -330,6 +332,7 @@ def load_prices(
         )
 
     close, notes = to_exchange_dates(history["Close"])
+    close = price_start.usable(symbol, close)
     if close.empty:
         raise ValueError(f"No usable closing prices for {symbol!r}.")
 

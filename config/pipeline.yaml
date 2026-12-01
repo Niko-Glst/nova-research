@@ -23,7 +23,7 @@ benchmark:
 # is in percent; older than max_age_days it is shown as unknown. Monthly figures
 # are dated the first of their month and published some weeks after it ends.
 macro:
-  - {label: "US policy rate (effective)", source: fred, series: DFF, max_age_days: 10,
+  - {label: "US policy rate (target, upper bound)", source: fred, series: DFEDTARU, max_age_days: 10,
      prior_months: 6}
   - {label: "US 2-year yield", source: fred, series: DGS2, max_age_days: 10}
   - {label: "US 10-year yield", source: fred, series: DGS10, max_age_days: 10}

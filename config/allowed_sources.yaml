@@ -66,7 +66,7 @@ fred:
     # 10-year Bund yield, monthly average in % a year, published with a lag.
     - IRLTLT01DEM156N
     # Owner 2026-11-30: the macro backdrop (agents/macro.py).
-    - DFF            # US effective federal funds rate
+    - DFEDTARU       # US federal funds target range, upper bound
     - DGS2           # US 2-year Treasury yield
     - DGS10          # US 10-year Treasury yield
     - T10Y2Y         # US 10-year minus 2-year
